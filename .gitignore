@@ -25,6 +25,8 @@ secrets.properties
 *.bak
 *.hprof
 hs_err_pid*
+replay_pid*
+*.jfr
 *.db
 *.sqlite
 *.sqlite3

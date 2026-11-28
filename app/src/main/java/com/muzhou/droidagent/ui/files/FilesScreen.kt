@@ -1,12 +1,13 @@
 package com.muzhou.droidagent.ui.files
 
 import com.muzhou.droidagent.agent.workspace.FsEntry
-import com.muzhou.droidagent.agent.workspace.VirtualFileSystem
 import com.muzhou.droidagent.agent.workspace.Workspace
 import com.muzhou.droidagent.agent.workspace.WorkspaceFactory
 import com.muzhou.droidagent.agent.util.formatBytes
+import com.muzhou.droidagent.R
 import com.muzhou.droidagent.ui.components.MiuixTextField
 import com.muzhou.droidagent.ui.theme.DsTheme
+import com.muzhou.droidagent.ui.workspaceDisplayName
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,10 +19,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,7 +33,6 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +61,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import com.muzhou.droidagent.ui.safeBottomInset
+import com.muzhou.droidagent.ui.safeBottomPadding
+import com.muzhou.droidagent.ui.safeTopPadding
 
 @Composable
 fun FilesScreen(
@@ -104,20 +106,21 @@ fun FilesScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .safeTopPadding()
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = if (path == ".") onBack else ({ path = path.substringBeforeLast('/', ".") })) {
                 Icon(
                     if (path == ".") Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.ArrowUpward,
-                    contentDescription = if (path == ".") "返回" else "上一级",
+                    contentDescription = if (path == ".") stringResource(R.string.files_back)
+                    else stringResource(R.string.files_up),
                     tint = colors.textPrimary,
                 )
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = workspace.name,
+                    text = workspaceDisplayName(workspace),
                     fontSize = 15.sp,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -133,10 +136,10 @@ fun FilesScreen(
                 )
             }
             IconButton(onClick = { newFileName = "" }) {
-                Icon(Icons.Outlined.Add, contentDescription = "新建文件", tint = colors.textSecondary)
+                Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.files_new), tint = colors.textSecondary)
             }
             IconButton(onClick = { refresh++ }) {
-                Icon(Icons.Outlined.Refresh, contentDescription = "刷新", tint = colors.textSecondary)
+                Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.files_refresh), tint = colors.textSecondary)
             }
         }
         if (error != null) {
@@ -153,14 +156,18 @@ fun FilesScreen(
             }
         } else if (entries.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("空目录", fontSize = 13.sp, color = colors.textTertiary)
+                Text(stringResource(R.string.files_empty), fontSize = 13.sp, color = colors.textTertiary)
             }
         } else {
             LazyColumn(
                 modifier = Modifier
-                    .weight(1f)
-                    .navigationBarsPadding(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    .weight(1f),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 6.dp,
+                    bottom = 6.dp + safeBottomInset(),
+                ),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 items(entries, key = { it.relPath }) { entry ->
@@ -201,7 +208,7 @@ fun FilesScreen(
                         IconButton(onClick = { deleteTarget = entry }, modifier = Modifier.size(30.dp)) {
                             Icon(
                                 Icons.Outlined.Delete,
-                                contentDescription = "删除",
+                                contentDescription = stringResource(R.string.action_delete),
                                 tint = colors.textTertiary,
                                 modifier = Modifier.size(15.dp),
                             )
@@ -215,8 +222,15 @@ fun FilesScreen(
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("删除 ${target.name}？") },
-            text = { Text(if (target.isDirectory) "目录及其中的所有内容将被递归删除。" else "该文件将被永久删除。") },
+            title = { Text(stringResource(R.string.files_delete_title, target.name)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (target.isDirectory) R.string.files_delete_dir_msg
+                        else R.string.files_delete_file_msg,
+                    ),
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -224,10 +238,10 @@ fun FilesScreen(
                         deleteTarget = null
                         refresh++
                     }
-                }) { Text("删除", color = colors.danger) }
+                }) { Text(stringResource(R.string.action_delete), color = colors.danger) }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("取消") }
+                TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }
@@ -236,13 +250,13 @@ fun FilesScreen(
         var name by remember { mutableStateOf(current) }
         AlertDialog(
             onDismissRequest = { newFileName = null },
-            title = { Text("新建文件") },
+            title = { Text(stringResource(R.string.files_new)) },
             text = {
                 MiuixTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = "文件名",
-                    placeholder = "例如 notes.md",
+                    label = stringResource(R.string.files_file_name),
+                    placeholder = stringResource(R.string.files_name_placeholder),
                 )
             },
             confirmButton = {
@@ -258,10 +272,10 @@ fun FilesScreen(
                             refresh++
                         }
                     }
-                }) { Text("创建") }
+                }) { Text(stringResource(R.string.files_create)) }
             },
             dismissButton = {
-                TextButton(onClick = { newFileName = null }) { Text("取消") }
+                TextButton(onClick = { newFileName = null }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }
@@ -325,12 +339,12 @@ fun FileEditorScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .safeTopPadding()
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = colors.textPrimary)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.files_back), tint = colors.textPrimary)
             }
             Column(Modifier.weight(1f)) {
                 Text(
@@ -342,8 +356,9 @@ fun FileEditorScreen(
                 )
                 Text(
                     text = path.substringBeforeLast('/', "").let {
-                        if (it.isEmpty()) "工作区根目录" else "/$it"
-                    } + if (dirty) " · 未保存" else if (savedAt != null) " · 已保存" else "",
+                        if (it.isEmpty()) stringResource(R.string.chat_workspace_root) else "/$it"
+                    } + if (dirty) stringResource(R.string.files_unsaved)
+                    else if (savedAt != null) stringResource(R.string.files_saved) else "",
                     fontSize = 10.sp,
                     color = if (dirty) colors.warning else colors.textTertiary,
                     maxLines = 1,
@@ -351,7 +366,11 @@ fun FileEditorScreen(
                 )
             }
             TextButton(onClick = { save() }, enabled = dirty && !saving) {
-                Text(if (saving) "保存中…" else "保存", color = if (dirty) colors.brand else colors.textTertiary)
+                Text(
+                    if (saving) stringResource(R.string.files_saving)
+                    else stringResource(R.string.files_save),
+                    color = if (dirty) colors.brand else colors.textTertiary,
+                )
             }
         }
         if (error != null) {
@@ -387,11 +406,15 @@ fun FileEditorScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
+                    .safeBottomPadding()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
             ) {
                 Text(
-                    text = "${content.lines().size} 行 · ${formatBytes(content.toByteArray().size.toLong())}",
+                    stringResource(
+                        R.string.files_lines,
+                        content.lines().size,
+                        formatBytes(content.toByteArray().size.toLong()),
+                    ),
                     fontSize = 10.sp,
                     color = colors.textTertiary,
                 )

@@ -33,6 +33,7 @@ data class AgentSettings(
     val termuxEnabled: Boolean = false,
     val requestTimeoutSeconds: Long = 300,
     val extraHeaders: Map<String, String> = emptyMap(),
+    val strings: AgentStrings = AgentStrings.Chinese,
 ) {
     fun llmConfig(): LlmConfig = LlmConfig(
         baseUrl = baseUrl,

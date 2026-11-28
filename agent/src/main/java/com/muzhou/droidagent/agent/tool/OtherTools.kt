@@ -12,17 +12,17 @@ import java.util.UUID
 
 class WebSearchTool : AgentTool {
     override val name = "web_search"
-    override val description = "使用搜索引擎检索互联网信息，返回标题、链接和摘要。"
+    override val description = "Search the internet with a search engine and return titles, links, and snippets."
     override val parameters = Schemas.objectSchema(
         mapOf(
-            "query" to Schemas.string("搜索关键词"),
-            "max_results" to Schemas.integer("最多结果数", 5),
+            "query" to Schemas.string("Search query"),
+            "max_results" to Schemas.integer("Maximum number of results", 5),
         ),
         required = listOf("query"),
     )
 
     override fun summarize(arguments: JsonObject): String =
-        "搜索 ${arguments.optionalString("query").orEmpty()}"
+        "Search ${arguments.optionalString("query").orEmpty()}"
 
     override suspend fun execute(arguments: JsonObject, ctx: ToolContext): ToolResult {
         val query = arguments.stringArg("query")
@@ -30,24 +30,24 @@ class WebSearchTool : AgentTool {
         return try {
             ToolResult(ctx.web.search(query, max, ctx.settings.tavilyApiKey))
         } catch (e: Exception) {
-            ToolResult("搜索失败：${e.message}", isError = true)
+            ToolResult("Search failed: ${e.message}", isError = true)
         }
     }
 }
 
 class WebFetchTool : AgentTool {
     override val name = "web_fetch"
-    override val description = "抓取网页并提取可读正文，用于阅读文档、文章或搜索结果页面。"
+    override val description = "Fetch a web page and extract its readable body text, for reading docs, articles, or search result pages."
     override val parameters = Schemas.objectSchema(
         mapOf(
-            "url" to Schemas.string("要抓取的 http/https URL"),
-            "max_chars" to Schemas.integer("最多返回的字符数", 12000),
+            "url" to Schemas.string("http/https URL to fetch"),
+            "max_chars" to Schemas.integer("Maximum number of characters to return", 12000),
         ),
         required = listOf("url"),
     )
 
     override fun summarize(arguments: JsonObject): String =
-        "抓取 ${arguments.optionalString("url").orEmpty()}"
+        "Fetch ${arguments.optionalString("url").orEmpty()}"
 
     override suspend fun execute(arguments: JsonObject, ctx: ToolContext): ToolResult {
         val url = arguments.stringArg("url")
@@ -55,7 +55,7 @@ class WebFetchTool : AgentTool {
         return try {
             ToolResult(ctx.web.fetch(url, maxChars))
         } catch (e: Exception) {
-            ToolResult("抓取失败：${e.message}", isError = true)
+            ToolResult("Fetch failed: ${e.message}", isError = true)
         }
     }
 }
@@ -63,16 +63,16 @@ class WebFetchTool : AgentTool {
 class TodoWriteTool : AgentTool {
     override val name = "todo_write"
     override val description =
-        "更新当前任务清单。用于多步骤任务规划与进度跟踪。传入完整的最新清单，会覆盖旧清单。"
+        "Update the current todo list. Use it to plan multi-step tasks and track progress. Pass the complete latest list; it replaces the previous one."
     override val parameters = Schemas.objectSchema(
-        mapOf("items" to Schemas.array("任务清单", Schemas.todoItem())),
+        mapOf("items" to Schemas.array("Todo list", Schemas.todoItem())),
         required = listOf("items"),
     )
 
-    override fun summarize(arguments: JsonObject): String = "更新任务清单"
+    override fun summarize(arguments: JsonObject): String = "Update todo list"
 
     override suspend fun execute(arguments: JsonObject, ctx: ToolContext): ToolResult {
-        val raw = arguments["items"] as? JsonArray ?: throw ToolException("缺少 items 数组")
+        val raw = arguments["items"] as? JsonArray ?: throw ToolException("Missing items array")
         val items = raw.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val content = (obj["content"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
@@ -84,9 +84,9 @@ class TodoWriteTool : AgentTool {
         ctx.session.todos.clear()
         ctx.session.todos.addAll(items)
         ctx.events(AgentEvent.TodoUpdated(items.toList()))
-        if (items.isEmpty()) return ToolResult("任务清单已清空。")
+        if (items.isEmpty()) return ToolResult("Todo list cleared.")
         val text = buildString {
-            append("任务清单已更新：\n")
+            append("Todo list updated:\n")
             items.forEach { item ->
                 val mark = when (item.status) {
                     "completed" -> "[x]"
@@ -96,48 +96,48 @@ class TodoWriteTool : AgentTool {
                 append(mark).append(' ').append(item.content).append('\n')
             }
         }
-        return ToolResult(text, summary = "任务清单 ${items.count { it.status == "completed" }}/${items.size}")
+        return ToolResult(text, summary = "Todos ${items.count { it.status == "completed" }}/${items.size}")
     }
 }
 
 class TaskTool : AgentTool {
     override val name = "task"
     override val description =
-        "启动一个子代理处理独立子任务（探索代码、批量分析等），它会使用自己的上下文并返回结果摘要。" +
-            "适合可并行或上下文很长的子任务；不要用它替代简单的文件读取。"
+        "Start a subagent to handle an independent subtask (code exploration, batch analysis, etc.). It uses its own context and returns a result summary." +
+            " Use it for subtasks that can run in parallel or carry a lot of context; do not use it in place of simple file reads."
     override val parameters = Schemas.objectSchema(
         mapOf(
-            "description" to Schemas.string("任务的简短标题（3-8 个词）"),
-            "prompt" to Schemas.string("交给子代理的完整任务说明，需包含背景、目标与预期输出"),
+            "description" to Schemas.string("Short task title (3-8 words)"),
+            "prompt" to Schemas.string("Full task instructions for the subagent, including background, goals, and expected output"),
         ),
         required = listOf("description", "prompt"),
     )
 
     override fun summarize(arguments: JsonObject): String =
-        "子代理 ${arguments.optionalString("description").orEmpty()}"
+        "Subagent ${arguments.optionalString("description").orEmpty()}"
 
     override suspend fun execute(arguments: JsonObject, ctx: ToolContext): ToolResult {
         val description = arguments.stringArg("description")
         val prompt = arguments.stringArg("prompt")
         if (ctx.session.depth >= 2) {
-            return ToolResult("子代理嵌套层级已达上限（2 层），请直接完成该任务。", isError = true)
+            return ToolResult("Subagent nesting limit reached (2 levels). Complete this task directly.", isError = true)
         }
         val runner = ctx.subAgentRunner
-            ?: return ToolResult("当前环境未启用子代理。", isError = true)
+            ?: return ToolResult("Subagents are not enabled in this environment.", isError = true)
         val id = "sub_" + UUID.randomUUID().toString().take(8)
         ctx.events(AgentEvent.SubAgentStarted(id, description))
         return try {
             val result = runner(SubAgentRequest(description, prompt, ctx.session.depth + 1))
             ctx.events(AgentEvent.SubAgentFinished(id, description, result.take(2000), false))
             ToolResult(
-                content = "子代理「$description」已完成：\n\n" + result.take(60_000),
-                summary = "子代理完成：$description",
+                content = "Subagent \"$description\" finished:\n\n" + result.take(60_000),
+                summary = "Subagent finished: $description",
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
-            ctx.events(AgentEvent.SubAgentFinished(id, description, e.message ?: "失败", true))
-            ToolResult("子代理执行失败：${e.message}", isError = true, summary = "子代理失败")
+            ctx.events(AgentEvent.SubAgentFinished(id, description, e.message ?: "failed", true))
+            ToolResult("Subagent failed: ${e.message}", isError = true, summary = "Subagent failed")
         }
     }
 }

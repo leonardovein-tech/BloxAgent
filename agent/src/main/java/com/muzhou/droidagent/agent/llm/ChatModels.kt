@@ -34,6 +34,8 @@ data class ChatMessage(
     @SerialName("tool_calls") val toolCalls: List<ToolCall>? = null,
     @SerialName("tool_call_id") val toolCallId: String? = null,
     val name: String? = null,
+    /** 仅用于本地持久化与 UI 状态，发送请求前会被清空。 */
+    @SerialName("is_error") val isError: Boolean? = null,
 ) {
     fun plainText(): String = when (val value = content) {
         null, is JsonNull -> ""
@@ -74,11 +76,12 @@ data class ChatMessage(
             reasoningContent = reasoning?.takeIf { it.isNotBlank() },
             toolCalls = toolCalls?.takeIf { it.isNotEmpty() },
         )
-        fun tool(toolCallId: String, name: String, content: String) = ChatMessage(
+        fun tool(toolCallId: String, name: String, content: String, isError: Boolean = false) = ChatMessage(
             role = "tool",
             content = JsonPrimitive(content),
             toolCallId = toolCallId,
             name = name,
+            isError = isError.takeIf { it },
         )
         fun note(text: String, error: Boolean = false) = ChatMessage(
             role = if (error) "note_error" else "note",

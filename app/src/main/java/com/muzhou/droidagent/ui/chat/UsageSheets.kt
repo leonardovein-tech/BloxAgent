@@ -2,16 +2,15 @@ package com.muzhou.droidagent.ui.chat
 
 import com.muzhou.droidagent.agent.AgentEvent
 import com.muzhou.droidagent.agent.llm.Usage
+import com.muzhou.droidagent.R
 import com.muzhou.droidagent.ui.theme.DsTheme
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,10 +34,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import com.muzhou.droidagent.ui.safeBottomPadding
 
 data class RoundUsageData(
     val usage: Usage?,
@@ -84,34 +85,34 @@ fun RoundUsageSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
+                .safeBottomPadding()
                 .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
         ) {
             UsageHeader(
-                title = "本轮用量",
+                title = stringResource(R.string.usage_round_title),
                 value = data.usage?.let { "${formatInteger(it.effectiveTotal)} tok" } ?: "—",
             )
             Spacer(Modifier.size(12.dp))
-            StatRow("提供方 / 模型", data.modelLabel)
+            StatRow(stringResource(R.string.usage_provider_model), data.modelLabel)
             if (data.elapsedMs > 0) {
-                StatRow("模型用时", formatSeconds(data.elapsedMs))
+                StatRow(stringResource(R.string.usage_model_time), formatSeconds(data.elapsedMs))
             }
             if (data.usage == null) {
                 Spacer(Modifier.size(10.dp))
                 Text(
-                    "该轮未返回 token 统计。",
+                    stringResource(R.string.usage_no_tokens),
                     fontSize = 11.sp,
                     color = colors.textTertiary,
                 )
             } else {
                 val usage = data.usage
-                StatRow("缓存命中", formatPercent(usage.cacheHitPercent))
-                StatRow("未缓存输入", "${formatInteger(usage.uncachedTokens)} tok")
-                StatRow("缓存读取", "${formatInteger(usage.cacheReadTokens)} tok")
-                StatRow("缓存写入", "${formatInteger(usage.cacheWriteTokens)} tok")
-                StatRow("输出", "${formatInteger(usage.completionTokens)} tok")
+                StatRow(stringResource(R.string.usage_cache_hit), formatPercent(usage.cacheHitPercent))
+                StatRow(stringResource(R.string.usage_uncached), "${formatInteger(usage.uncachedTokens)} tok")
+                StatRow(stringResource(R.string.usage_cache_read), "${formatInteger(usage.cacheReadTokens)} tok")
+                StatRow(stringResource(R.string.usage_cache_write), "${formatInteger(usage.cacheWriteTokens)} tok")
+                StatRow(stringResource(R.string.usage_output), "${formatInteger(usage.completionTokens)} tok")
             }
         }
     }
@@ -137,19 +138,19 @@ fun SessionStatsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
+                .safeBottomPadding()
                 .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
         ) {
             SectionHeader(
                 icon = Icons.Outlined.QueryStats,
-                title = "会话统计",
-                value = "${data.rounds} 轮 ${data.steps} 步",
+                title = stringResource(R.string.usage_session_stats),
+                value = stringResource(R.string.usage_rounds_steps, data.rounds, data.steps),
             )
-            StatRow("模型用时", formatSeconds(data.modelTimeMs))
-            StatRow("首 token 平均（TTFT）", formatSeconds(data.averageTtftMs))
-            StatRow("输出速度（TPS）", if (data.tokensPerSecond > 0) {
+            StatRow(stringResource(R.string.usage_model_time), formatSeconds(data.modelTimeMs))
+            StatRow(stringResource(R.string.usage_ttft), formatSeconds(data.averageTtftMs))
+            StatRow(stringResource(R.string.usage_tps), if (data.tokensPerSecond > 0) {
                 String.format(Locale.US, "%.0f tok/s", data.tokensPerSecond)
             } else {
                 "—"
@@ -161,14 +162,14 @@ fun SessionStatsSheet(
             )
 
             UsageHeader(
-                title = "Token 用量",
+                title = stringResource(R.string.usage_tokens),
                 value = "${formatInteger(data.totalTokens)} tok",
             )
             Spacer(Modifier.size(12.dp))
-            StatRow("缓存命中", formatPercent(data.cacheHitPercent))
-            StatRow("未缓存输入", "${formatInteger(data.uncachedTokens)} tok")
-            StatRow("缓存读取", "${formatInteger(data.cacheReadTokens)} tok")
-            StatRow("输出", "${formatInteger(data.outputTokens)} tok")
+            StatRow(stringResource(R.string.usage_cache_hit), formatPercent(data.cacheHitPercent))
+            StatRow(stringResource(R.string.usage_uncached), "${formatInteger(data.uncachedTokens)} tok")
+            StatRow(stringResource(R.string.usage_cache_read), "${formatInteger(data.cacheReadTokens)} tok")
+            StatRow(stringResource(R.string.usage_output), "${formatInteger(data.outputTokens)} tok")
 
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 14.dp),
@@ -181,7 +182,7 @@ fun SessionStatsSheet(
             val percent = if (window > 0) total * 100.0 / window else 0.0
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "上下文已用 ${formatPercent(percent, decimals = 0)}",
+                    stringResource(R.string.usage_context_used, formatPercent(percent, decimals = 0)),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary,
@@ -205,24 +206,24 @@ fun SessionStatsSheet(
             Spacer(Modifier.size(12.dp))
             if (context == null) {
                 Text(
-                    "运行一次后更新上下文统计。",
+                    stringResource(R.string.usage_context_wait),
                     fontSize = 11.sp,
                     color = colors.textTertiary,
                 )
             } else {
                 ContextLegend(
                     color = colors.textTertiary,
-                    label = "系统提示词",
+                    label = stringResource(R.string.usage_system_prompt),
                     tokens = context.systemTokens,
                 )
                 ContextLegend(
                     color = Color(0xFFA78BFA),
-                    label = "工具定义",
+                    label = stringResource(R.string.usage_tool_defs),
                     tokens = context.toolTokens,
                 )
                 ContextLegend(
                     color = colors.brand,
-                    label = "对话消息",
+                    label = stringResource(R.string.usage_messages),
                     tokens = context.messageTokens,
                 )
             }
@@ -351,8 +352,9 @@ fun formatCompact(value: Int): String = when {
     else -> value.toString()
 }
 
+@Composable
 fun formatSeconds(milliseconds: Long): String =
-    if (milliseconds <= 0) "—" else String.format(Locale.US, "%.1f 秒", milliseconds / 1000.0)
+    if (milliseconds <= 0) "—" else stringResource(R.string.unit_seconds, milliseconds / 1000.0)
 
 fun formatSecondsShort(milliseconds: Long): String =
     if (milliseconds <= 0) "" else String.format(Locale.US, "%.1fs", milliseconds / 1000.0)

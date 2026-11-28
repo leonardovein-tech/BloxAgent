@@ -1,11 +1,14 @@
 package com.muzhou.droidagent.ui.settings
 
 import com.muzhou.droidagent.BuildConfig
+import com.muzhou.droidagent.R
 import com.muzhou.droidagent.agent.AgentMode
 import com.muzhou.droidagent.agent.PermissionMode
 import com.muzhou.droidagent.agent.ReasoningEffort
 import com.muzhou.droidagent.agent.mcp.McpServerConfig
 import com.muzhou.droidagent.agent.mcp.McpServerState
+import com.muzhou.droidagent.agent.mcp.McpToolProxy
+import com.muzhou.droidagent.data.AppLocale
 import com.muzhou.droidagent.data.AppSettings
 import com.muzhou.droidagent.data.ThemeMode
 import com.muzhou.droidagent.data.UpdateChecker
@@ -13,24 +16,31 @@ import com.muzhou.droidagent.data.UpdateInfo
 import com.muzhou.droidagent.ui.components.MiuixSlider
 import com.muzhou.droidagent.ui.components.MiuixTextField
 import com.muzhou.droidagent.ui.components.MiuixWindowDialog
+import com.muzhou.droidagent.ui.safeBottomPadding
+import com.muzhou.droidagent.ui.safeTopPadding
 import com.muzhou.droidagent.ui.theme.DsTheme
 import android.content.pm.PackageManager
+import android.app.Activity
+import android.content.ContextWrapper
+import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -42,22 +52,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
@@ -68,11 +79,13 @@ import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -95,9 +108,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -135,23 +158,27 @@ fun SettingsScreen(
     var checkingUpdate by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var deleteTarget by remember { mutableStateOf<McpServerConfig?>(null) }
+    var toolSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var toolQuery by rememberSaveable { mutableStateOf("") }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val context = androidx.compose.ui.platform.LocalContext.current
+    var language by remember { mutableStateOf(AppLocale.current(context)) }
     val termuxPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             val next = draft.copy(termuxEnabled = true)
             draft = next
             viewModel.saveSettings(next, immediate = true)
         } else {
-            scope.launch { snackbar.showSnackbar("未授予 Termux RUN_COMMAND 权限") }
+            scope.launch { snackbar.showSnackbar(context.getString(R.string.termux_permission_required)) }
         }
     }
 
     LaunchedEffect(persisted) {
         if (!initialized) {
             draft = persisted
+            language = AppLocale.current(context)
             initialized = true
         }
     }
@@ -185,12 +212,17 @@ fun SettingsScreen(
             if (result.isSuccess) {
                 val info = result.getOrNull()
                 if (info == null) {
-                    snackbar.showSnackbar("已是最新版本")
+                    snackbar.showSnackbar(context.getString(R.string.up_to_date))
                 } else {
                     updateInfo = info
                 }
             } else {
-                snackbar.showSnackbar("检查更新失败：${result.exceptionOrNull()?.message.orEmpty()}")
+                snackbar.showSnackbar(
+                    context.getString(
+                        R.string.update_check_failed,
+                        result.exceptionOrNull()?.message.orEmpty(),
+                    ),
+                )
             }
         }
     }
@@ -204,10 +236,25 @@ fun SettingsScreen(
             .imePadding(),
     ) {
         Column(Modifier.fillMaxSize()) {
-            SettingsTopBar(
-                title = if (page == SettingsPage.HOME) "设置" else page.title,
-                onBack = { goBack() },
-            )
+            if (page == SettingsPage.TOOLS) {
+                ToolTopBar(
+                    title = stringResource(R.string.nav_tools),
+                    searchOpen = toolSearchOpen,
+                    query = toolQuery,
+                    onQueryChange = { toolQuery = it },
+                    onToggleSearch = {
+                        toolSearchOpen = !toolSearchOpen
+                        if (!toolSearchOpen) toolQuery = ""
+                    },
+                    onBack = { goBack() },
+                )
+            } else {
+                SettingsTopBar(
+                    title = if (page == SettingsPage.HOME) stringResource(R.string.settings_title)
+                    else stringResource(page.titleRes),
+                    onBack = { goBack() },
+                )
+            }
             Box(Modifier.weight(1f)) {
                 AnimatedContent(
                     targetState = page,
@@ -230,8 +277,22 @@ fun SettingsScreen(
                     when (current) {
                     SettingsPage.HOME -> SettingsHome(
                         model = draft.model,
-                        mcpSummary = "${servers.count { it.enabled }} 个已启用",
-                        theme = themeLabel(draft.theme),
+                        mcpSummary = stringResource(R.string.mcp_enabled_count, servers.count { it.enabled }),
+                        toolsSummary = run {
+                            val mcpNames = mcpStates
+                                .filter { it.connected }
+                                .flatMap { state ->
+                                    state.tools.map { McpToolProxy.buildToolName(it.name) }
+                                }
+                            val names = ToolCatalog.all.map { it.name } + mcpNames
+                            stringResource(
+                                R.string.tools_available_count,
+                                names.count { it !in draft.disabledTools },
+                                names.size,
+                            )
+                        },
+                        theme = stringResource(themeLabelRes(draft.theme)),
+                        languageTag = language,
                         version = "v${BuildConfig.VERSION_NAME}",
                         onOpen = { page = it },
                     )
@@ -262,6 +323,20 @@ fun SettingsScreen(
                             }
                         },
                     )
+                    SettingsPage.TOOLS -> ToolSettingsPage(
+                        disabledTools = draft.disabledTools,
+                        mcpStates = mcpStates,
+                        query = toolQuery,
+                        searchOpen = toolSearchOpen,
+                        showHint = !draft.toolHintDismissed,
+                        onDismissHint = { draft = draft.copy(toolHintDismissed = true) },
+                        onToggle = { name, enabled ->
+                            draft = draft.copy(
+                                disabledTools = if (enabled) draft.disabledTools - name
+                                else draft.disabledTools + name,
+                            )
+                        },
+                    )
                     SettingsPage.MCP -> McpSettingsPage(
                         servers = servers,
                         states = mcpStates,
@@ -277,6 +352,14 @@ fun SettingsScreen(
                             val next = draft.copy(theme = mode)
                             draft = next
                             viewModel.saveSettings(next, immediate = true)
+                        },
+                    )
+                    SettingsPage.LANGUAGE -> LanguageSettingsPage(
+                        language = language,
+                        onSelect = { tag ->
+                            AppLocale.save(context, tag)
+                            language = tag
+                            context.findActivity()?.recreate()
                         },
                     )
                     SettingsPage.ABOUT -> AboutSettingsPage(
@@ -315,16 +398,16 @@ fun SettingsScreen(
     deleteTarget?.let { server ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("删除 MCP 服务器？") },
-            text = { Text("「${server.name}」的配置将被删除。") },
+            title = { Text(stringResource(R.string.delete_mcp_title)) },
+            text = { Text(stringResource(R.string.delete_mcp_message, server.name)) },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deleteMcp(server.id)
                     deleteTarget = null
-                }) { Text("删除", color = colors.danger) }
+                }) { Text(stringResource(R.string.action_delete), color = colors.danger) }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("取消") }
+                TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }
@@ -334,7 +417,7 @@ fun SettingsScreen(
             title = "MIT License",
             onDismissRequest = { showLicense = false },
             dismissText = null,
-            confirmText = "关闭",
+            confirmText = stringResource(R.string.action_close),
             onConfirm = { showLicense = false },
         ) {
             Text(
@@ -349,10 +432,10 @@ fun SettingsScreen(
 
     updateInfo?.let { info ->
         MiuixWindowDialog(
-            title = "发现新版本",
+            title = stringResource(R.string.update_title),
             onDismissRequest = { updateInfo = null },
-            dismissText = "稍后",
-            confirmText = "前往下载",
+            dismissText = stringResource(R.string.update_later),
+            confirmText = stringResource(R.string.update_download),
             onConfirm = {
                 runCatching { uriHandler.openUri(info.pageUrl) }
                 updateInfo = null
@@ -365,7 +448,7 @@ fun SettingsScreen(
                 color = colors.brand,
             )
             Text(
-                "当前版本 v${BuildConfig.VERSION_NAME.substringBefore('-')}",
+                stringResource(R.string.current_version, BuildConfig.VERSION_NAME.substringBefore('-')),
                 fontSize = 11.sp,
                 color = colors.textTertiary,
             )
@@ -388,7 +471,7 @@ fun SettingsScreen(
                 .replace(Regex("(?m)^#{1,6}\\s*"), "")
                 .trim()
             Text(
-                notes.ifBlank { "暂无更新说明" },
+                notes.ifBlank { stringResource(R.string.no_release_notes) },
                 fontSize = 11.5.sp,
                 lineHeight = 18.sp,
                 color = colors.textSecondary,
@@ -397,22 +480,46 @@ fun SettingsScreen(
     }
 }
 
-private enum class SettingsPage(val title: String) {
-    HOME("设置"),
-    MODEL("模型与 API"),
-    PERMISSION("Agent 设置"),
-    MCP("MCP 服务器"),
-    APPEARANCE("外观"),
-    ABOUT("关于"),
+private enum class SettingsPage(@StringRes val titleRes: Int) {
+    HOME(R.string.settings_title),
+    MODEL(R.string.nav_model),
+    PERMISSION(R.string.nav_agent),
+    TOOLS(R.string.nav_tools),
+    MCP(R.string.nav_mcp),
+    APPEARANCE(R.string.nav_appearance),
+    LANGUAGE(R.string.nav_language),
+    ABOUT(R.string.nav_about),
 }
 
 private fun parseSettingsPage(raw: String?): SettingsPage = when (raw?.lowercase()) {
     "model" -> SettingsPage.MODEL
     "permission" -> SettingsPage.PERMISSION
+    "tools" -> SettingsPage.TOOLS
     "mcp" -> SettingsPage.MCP
     "appearance" -> SettingsPage.APPEARANCE
+    "language" -> SettingsPage.LANGUAGE
     "about" -> SettingsPage.ABOUT
     else -> SettingsPage.HOME
+}
+
+@Composable
+private fun SettingsBackButton(onBack: () -> Unit) {
+    val colors = DsTheme.colors
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(colors.layer)
+            .clickable(onClick = onBack),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.AutoMirrored.Outlined.ArrowBack,
+            contentDescription = stringResource(R.string.action_back),
+            tint = colors.textPrimary,
+            modifier = Modifier.size(18.dp),
+        )
+    }
 }
 
 @Composable
@@ -421,25 +528,12 @@ private fun SettingsTopBar(title: String, onBack: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .statusBarsPadding()
+            .safeTopPadding()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .height(44.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(colors.layer)
-                .clickable(onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = "返回",
-                tint = colors.textPrimary,
-                modifier = Modifier.size(18.dp),
-            )
+        Box(Modifier.align(Alignment.CenterStart)) {
+            SettingsBackButton(onBack)
         }
         Text(
             text = title,
@@ -452,10 +546,149 @@ private fun SettingsTopBar(title: String, onBack: () -> Unit) {
 }
 
 @Composable
+private fun ToolTopBar(
+    title: String,
+    searchOpen: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onToggleSearch: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val colors = DsTheme.colors
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        } else {
+            keyboard?.hide()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .safeTopPadding()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .height(44.dp),
+    ) {
+        Box(Modifier.align(Alignment.CenterStart)) {
+            SettingsBackButton {
+                if (searchOpen) onToggleSearch() else onBack()
+            }
+        }
+        AnimatedContent(
+            targetState = searchOpen,
+            transitionSpec = {
+                (fadeIn(tween(200)) + slideInHorizontally(tween(240)) { it / 8 }) togetherWith
+                    (fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { -it / 8 })
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "toolSearchBar",
+        ) { open ->
+            if (open) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 42.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clip(CircleShape)
+                            .background(colors.layer)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = colors.textTertiary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(focusRequester),
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = colors.textPrimary,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            ),
+                            cursorBrush = SolidColor(colors.brand),
+                            decorationBox = { inner ->
+                                Box(
+                                    Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (query.isEmpty()) {
+                                        Text(
+                                            stringResource(R.string.search_placeholder),
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            color = colors.textTertiary,
+                                            maxLines = 1,
+                                            style = TextStyle(
+                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                            ),
+                                        )
+                                    }
+                                    inner()
+                                }
+                            },
+                        )
+                    }
+                    IconButton(onClick = onToggleSearch) {
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = stringResource(R.string.action_close),
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            } else {
+                Box(Modifier.fillMaxSize()) {
+                    Text(
+                        text = title,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    IconButton(
+                        onClick = onToggleSearch,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Search,
+                            contentDescription = stringResource(R.string.search_tools),
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsHome(
     model: String,
     mcpSummary: String,
+    toolsSummary: String,
     theme: String,
+    languageTag: String,
     version: String,
     onOpen: (SettingsPage) -> Unit,
 ) {
@@ -463,34 +696,48 @@ private fun SettingsHome(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
+            .safeBottomPadding()
             .padding(horizontal = 16.dp)
-            .padding(bottom = 28.dp),
+            .padding(bottom = 12.dp),
     ) {
-        SectionLabel("模型")
+        SectionLabel(stringResource(R.string.section_model))
         SettingsGroup {
-            SettingsNavRow(Icons.Outlined.Tune, "模型与 API", model.ifBlank { "未配置" }) {
+            SettingsNavRow(
+                Icons.Outlined.Tune,
+                stringResource(R.string.nav_model),
+                model.ifBlank { stringResource(R.string.not_configured) },
+            ) {
                 onOpen(SettingsPage.MODEL)
             }
         }
-        SectionLabel("Agent")
+        SectionLabel(stringResource(R.string.section_agent))
         SettingsGroup {
-            SettingsNavRow(Icons.Outlined.Lock, "Agent 设置", "") {
+            SettingsNavRow(Icons.Outlined.Lock, stringResource(R.string.nav_agent), "") {
                 onOpen(SettingsPage.PERMISSION)
             }
-            SettingsNavRow(Icons.Outlined.Extension, "MCP 服务器", mcpSummary) {
+            SettingsNavRow(Icons.Outlined.Build, stringResource(R.string.nav_tools), toolsSummary) {
+                onOpen(SettingsPage.TOOLS)
+            }
+            SettingsNavRow(Icons.Outlined.Extension, stringResource(R.string.nav_mcp), mcpSummary) {
                 onOpen(SettingsPage.MCP)
             }
         }
-        SectionLabel("应用")
+        SectionLabel(stringResource(R.string.section_app))
         SettingsGroup {
-            SettingsNavRow(Icons.Outlined.Palette, "外观", theme) {
+            SettingsNavRow(Icons.Outlined.Palette, stringResource(R.string.nav_appearance), theme) {
                 onOpen(SettingsPage.APPEARANCE)
             }
+            SettingsNavRow(
+                Icons.Outlined.Language,
+                stringResource(R.string.nav_language),
+                stringResource(languageLabelRes(languageTag)),
+            ) {
+                onOpen(SettingsPage.LANGUAGE)
+            }
         }
-        SectionLabel("关于")
+        SectionLabel(stringResource(R.string.section_about))
         SettingsGroup {
-            SettingsNavRow(Icons.Outlined.Info, "关于 DroidAgent", version) {
+            SettingsNavRow(Icons.Outlined.Info, stringResource(R.string.nav_about), version) {
                 onOpen(SettingsPage.ABOUT)
             }
         }
@@ -511,21 +758,21 @@ private fun ModelSettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
+            .safeBottomPadding()
             .padding(horizontal = 16.dp)
-            .padding(bottom = 28.dp),
+            .padding(bottom = 12.dp),
     ) {
-        SectionLabel("连接")
+        SectionLabel(stringResource(R.string.section_connection))
         SettingsGroup(padding = 14.dp) {
             SettingsField(
-                label = "Base URL",
+                label = stringResource(R.string.base_url),
                 value = draft.baseUrl,
                 onValueChange = { onChange(draft.copy(baseUrl = it)) },
                 placeholder = "https://api.deepseek.com/v1",
                 keyboardType = KeyboardType.Uri,
             )
             SettingsField(
-                label = "API Key",
+                label = stringResource(R.string.api_key),
                 value = draft.apiKey,
                 onValueChange = { onChange(draft.copy(apiKey = it)) },
                 placeholder = "sk-…",
@@ -534,20 +781,22 @@ private fun ModelSettingsPage(
                     IconButton(onClick = onToggleApiKey) {
                         Icon(
                             if (showApiKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = "显示密钥",
+                            contentDescription = stringResource(
+                                if (showApiKey) R.string.hide_key else R.string.show_key,
+                            ),
                             tint = DsTheme.colors.textTertiary,
                         )
                     }
                 },
             )
             SettingsField(
-                label = "模型名称",
+                label = stringResource(R.string.model_name),
                 value = draft.model,
                 onValueChange = { onChange(draft.copy(model = it)) },
                 placeholder = "deepseek-flash",
             )
             Text(
-                text = "思考强度",
+                text = stringResource(R.string.reasoning_effort),
                 fontSize = 11.sp,
                 color = colors.textTertiary,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 5.dp),
@@ -599,7 +848,7 @@ private fun ModelSettingsPage(
                 }
             }
         }
-        SectionLabel("高级")
+        SectionLabel(stringResource(R.string.advanced))
         SettingsGroup(padding = 14.dp) {
             Row(
                 modifier = Modifier
@@ -608,7 +857,7 @@ private fun ModelSettingsPage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "高级参数",
+                    stringResource(R.string.advanced_settings),
                     fontSize = 13.sp,
                     color = DsTheme.colors.textPrimary,
                     modifier = Modifier.weight(1f),
@@ -622,7 +871,7 @@ private fun ModelSettingsPage(
             }
             if (advanced) {
                 Text(
-                    "Temperature：${"%.2f".format(draft.temperature)}",
+                    "${stringResource(R.string.temperature)}: ${"%.2f".format(draft.temperature)}",
                     fontSize = 12.sp,
                     color = DsTheme.colors.textSecondary,
                     modifier = Modifier.padding(top = 6.dp),
@@ -635,25 +884,25 @@ private fun ModelSettingsPage(
                     modifier = Modifier.padding(vertical = 4.dp),
                 )
                 SettingsField(
-                    label = "最大输出 tokens",
+                    label = stringResource(R.string.max_output_tokens),
                     value = draft.maxTokens.toString(),
                     onValueChange = { onChange(draft.copy(maxTokens = it.toIntOrNull() ?: 0)) },
                     keyboardType = KeyboardType.Number,
                 )
                 SettingsField(
-                    label = "上下文窗口 tokens",
+                    label = stringResource(R.string.context_window_tokens),
                     value = draft.contextWindow.toString(),
                     onValueChange = { onChange(draft.copy(contextWindow = it.toIntOrNull() ?: 64000)) },
                     keyboardType = KeyboardType.Number,
                 )
                 SettingsField(
-                    label = "最大工具轮次",
+                    label = stringResource(R.string.max_tool_rounds),
                     value = draft.maxIterations.toString(),
                     onValueChange = { onChange(draft.copy(maxIterations = it.toIntOrNull() ?: 40)) },
                     keyboardType = KeyboardType.Number,
                 )
                 SettingsField(
-                    label = "自定义请求头（每行 Key: Value）",
+                    label = stringResource(R.string.custom_headers),
                     value = headersToText(draft.extraHeaders),
                     onValueChange = { onChange(draft.copy(extraHeaders = textToHeaders(it))) },
                     minLines = 3,
@@ -674,11 +923,11 @@ private fun PermissionSettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
+            .safeBottomPadding()
             .padding(horizontal = 16.dp)
-            .padding(bottom = 28.dp),
+            .padding(bottom = 12.dp),
     ) {
-        SectionLabel("Agent 模式")
+        SectionLabel(stringResource(R.string.agent_mode))
         SettingsGroup(padding = 6.dp) {
             AgentMode.entries.forEach { mode ->
                 AgentModeRow(
@@ -688,7 +937,7 @@ private fun PermissionSettingsPage(
                 )
             }
         }
-        SectionLabel("权限")
+        SectionLabel(stringResource(R.string.permission))
         SettingsGroup(padding = 6.dp) {
             PermissionMode.entries.forEach { mode ->
                 PermissionRow(
@@ -711,7 +960,7 @@ private fun PermissionSettingsPage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Termux Shell",
+                    stringResource(R.string.termux_shell),
                     fontSize = 13.sp,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f),
@@ -719,22 +968,269 @@ private fun PermissionSettingsPage(
                 Switch(checked = draft.termuxEnabled, onCheckedChange = onTermuxChange)
             }
         }
-        SectionLabel("搜索与指令")
+        SectionLabel(stringResource(R.string.section_search_extra))
         SettingsGroup(padding = 14.dp) {
             SettingsField(
-                label = "Tavily Key",
+                label = stringResource(R.string.tavily_key),
                 value = draft.tavilyApiKey,
                 onValueChange = { onChange(draft.copy(tavilyApiKey = it.trim())) },
                 placeholder = "tvly-…",
                 visualTransformation = PasswordVisualTransformation(),
             )
             SettingsField(
-                label = "系统附加指令",
+                label = stringResource(R.string.system_extra),
                 value = draft.systemExtra,
                 onValueChange = { onChange(draft.copy(systemExtra = it)) },
                 minLines = 3,
             )
         }
+    }
+}
+
+@Composable
+private fun ToolSettingsPage(
+    disabledTools: Set<String>,
+    mcpStates: List<McpServerState>,
+    query: String,
+    searchOpen: Boolean,
+    showHint: Boolean,
+    onDismissHint: () -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+) {
+    val colors = DsTheme.colors
+    val connectedMcp = mcpStates.filter { it.connected && it.tools.isNotEmpty() }
+    val keyword = query.trim()
+    fun matches(vararg fields: String?): Boolean =
+        keyword.isBlank() || fields.any { it?.contains(keyword, ignoreCase = true) == true }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize(),
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .safeBottomPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 6.dp),
+        ) {
+            ToolHintHost(
+                visible = showHint && !searchOpen,
+                onDismiss = onDismissHint,
+            )
+            var hasResult = false
+            ToolCatalog.groups.forEach { group ->
+                val tools = group.tools.filter {
+                    matches(stringResource(it.labelRes), it.name, stringResource(it.descriptionRes))
+                }
+                if (tools.isEmpty()) return@forEach
+                hasResult = true
+                SectionLabel(stringResource(group.titleRes))
+                SettingsGroup(padding = 2.dp) {
+                    tools.forEachIndexed { index, tool ->
+                        if (index > 0) ToolDivider()
+                        ToolToggleRow(
+                            label = stringResource(tool.labelRes),
+                            name = tool.name,
+                            description = stringResource(tool.descriptionRes),
+                            enabled = tool.name !in disabledTools,
+                            keyword = keyword,
+                            onToggle = { onToggle(tool.name, it) },
+                        )
+                    }
+                }
+            }
+            connectedMcp.forEach { state ->
+                val tools = state.tools.filter { tool ->
+                    matches(
+                        tool.title,
+                        tool.name,
+                        McpToolProxy.buildToolName(tool.name),
+                        tool.description,
+                    )
+                }
+                if (tools.isEmpty()) return@forEach
+                hasResult = true
+                SectionLabel("MCP 路 ${state.config.name}")
+                SettingsGroup(padding = 2.dp) {
+                    tools.forEachIndexed { index, tool ->
+                        if (index > 0) ToolDivider()
+                        val callableName = McpToolProxy.buildToolName(tool.name)
+                        ToolToggleRow(
+                            label = tool.title?.takeIf { it.isNotBlank() } ?: tool.name,
+                            name = callableName,
+                            description = tool.description?.takeIf { it.isNotBlank() }
+                                ?: stringResource(R.string.mcp_tool_fallback, tool.name),
+                            enabled = callableName !in disabledTools,
+                            isMcp = true,
+                            keyword = keyword,
+                            onToggle = { onToggle(callableName, it) },
+                        )
+                    }
+                }
+            }
+            if (keyword.isNotBlank() && !hasResult) {
+                Text(
+                    stringResource(R.string.no_matching_tools),
+                    fontSize = 11.5.sp,
+                    lineHeight = 17.sp,
+                    color = colors.textTertiary,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolHintHost(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(tween(260), expandFrom = Alignment.Top) + fadeIn(tween(200)),
+        exit = shrinkVertically(tween(220), shrinkTowards = Alignment.Top) + fadeOut(tween(160)),
+    ) {
+        ToolHintBanner(
+            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+            onDismiss = onDismiss,
+        )
+    }
+}
+
+@Composable
+private fun ToolHintBanner(
+    modifier: Modifier = Modifier,
+    onDismiss: () -> Unit,
+) {
+    val colors = DsTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.brandSoft)
+            .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.tools_hint),
+            fontSize = 11.5.sp,
+            lineHeight = 17.sp,
+            color = colors.brand,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+            Icon(
+                Icons.Outlined.Close,
+                contentDescription = stringResource(R.string.dismiss_hint),
+                tint = colors.brand.copy(alpha = 0.8f),
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
+}
+
+private fun highlightMatches(text: String, keyword: String, color: Color): AnnotatedString {
+    if (keyword.isBlank()) return AnnotatedString(text)
+    val lowerText = text.lowercase()
+    val lowerKey = keyword.lowercase()
+    if (lowerKey.isEmpty()) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text)
+        var start = lowerText.indexOf(lowerKey)
+        while (start >= 0) {
+            addStyle(SpanStyle(color = color), start, start + lowerKey.length)
+            start = lowerText.indexOf(lowerKey, start + lowerKey.length)
+        }
+    }
+}
+
+@Composable
+private fun ToolDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp)
+            .height(1.dp)
+            .background(DsTheme.colors.border),
+    )
+}
+
+@Composable
+private fun McpBadge() {
+    val colors = DsTheme.colors
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(colors.card)
+            .border(1.dp, colors.border, RoundedCornerShape(3.dp))
+            .padding(horizontal = 3.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "MCP",
+            fontSize = 8.sp,
+            lineHeight = 9.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.textTertiary,
+        )
+    }
+}
+
+@Composable
+private fun ToolToggleRow(
+    label: String,
+    name: String,
+    description: String,
+    enabled: Boolean,
+    isMcp: Boolean = false,
+    keyword: String = "",
+    onToggle: (Boolean) -> Unit,
+) {
+    val colors = DsTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onToggle(!enabled) }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = highlightMatches(label, keyword, colors.brand),
+                    fontSize = 13.sp,
+                    color = if (enabled) colors.textPrimary else colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (isMcp) {
+                    Spacer(Modifier.width(5.dp))
+                    McpBadge()
+                }
+            }
+            Text(
+                text = highlightMatches(name, keyword, colors.brand),
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp,
+                fontFamily = FontFamily.Monospace,
+                color = colors.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = highlightMatches(description, keyword, colors.brand),
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp,
+                color = colors.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = enabled, onCheckedChange = onToggle)
     }
 }
 
@@ -753,15 +1249,15 @@ private fun McpSettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
+            .safeBottomPadding()
             .padding(horizontal = 16.dp)
-            .padding(bottom = 28.dp),
+            .padding(bottom = 12.dp),
     ) {
-        SectionLabel("服务器")
+        SectionLabel(stringResource(R.string.section_servers))
         SettingsGroup(padding = 12.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${servers.count { it.enabled }} 个已启用 · Streamable HTTP",
+                    stringResource(R.string.mcp_enabled_streamable, servers.count { it.enabled }),
                     fontSize = 11.sp,
                     color = colors.textTertiary,
                     modifier = Modifier.weight(1f),
@@ -769,12 +1265,12 @@ private fun McpSettingsPage(
                 TextButton(onClick = onReconnect, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("重新连接", fontSize = 11.sp)
+                    Text(stringResource(R.string.reconnect), fontSize = 11.sp)
                 }
             }
             if (servers.isEmpty()) {
                 Text(
-                    "尚未配置 MCP 服务器",
+                    stringResource(R.string.no_mcp_servers),
                     fontSize = 11.sp,
                     color = colors.textTertiary,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -802,7 +1298,7 @@ private fun McpSettingsPage(
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = null, tint = colors.brand, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("添加 MCP 服务器", fontSize = 12.sp, color = colors.brand)
+                Text(stringResource(R.string.add_mcp_server), fontSize = 12.sp, color = colors.brand)
             }
         }
     }
@@ -818,17 +1314,17 @@ private fun AppearanceSettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
+            .safeBottomPadding()
             .padding(horizontal = 16.dp)
-            .padding(bottom = 28.dp),
+            .padding(bottom = 12.dp),
     ) {
-        SectionLabel("主题")
+        SectionLabel(stringResource(R.string.theme))
         SettingsGroup {
             ThemeMode.entries.forEach { mode ->
-                val (icon, label) = when (mode) {
-                    ThemeMode.SYSTEM -> Icons.Outlined.BrightnessAuto to "跟随系统"
-                    ThemeMode.LIGHT -> Icons.Outlined.LightMode to "浅色"
-                    ThemeMode.DARK -> Icons.Outlined.DarkMode to "深色"
+                val (icon, labelRes) = when (mode) {
+                    ThemeMode.SYSTEM -> Icons.Outlined.BrightnessAuto to R.string.theme_system
+                    ThemeMode.LIGHT -> Icons.Outlined.LightMode to R.string.theme_light
+                    ThemeMode.DARK -> Icons.Outlined.DarkMode to R.string.theme_dark
                 }
                 Row(
                     modifier = Modifier
@@ -840,7 +1336,7 @@ private fun AppearanceSettingsPage(
                     Icon(icon, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(14.dp))
                     Text(
-                        label,
+                        stringResource(labelRes),
                         fontSize = 14.sp,
                         color = colors.textPrimary,
                         modifier = Modifier.weight(1f),
@@ -848,7 +1344,55 @@ private fun AppearanceSettingsPage(
                     if (theme == mode) {
                         Icon(
                             Icons.Outlined.Check,
-                            contentDescription = "已选择",
+                            contentDescription = null,
+                            tint = colors.brand,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguageSettingsPage(
+    language: String,
+    onSelect: (String) -> Unit,
+) {
+    val colors = DsTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .safeBottomPadding()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 12.dp),
+    ) {
+        SectionLabel(stringResource(R.string.language))
+        SettingsGroup {
+            listOf(
+                AppLocale.SYSTEM to R.string.language_system,
+                AppLocale.CHINESE to R.string.language_zh,
+                AppLocale.ENGLISH to R.string.language_en,
+            ).forEach { (tag, labelRes) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelect(tag) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(labelRes),
+                        fontSize = 14.sp,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (language == tag) {
+                        Icon(
+                            Icons.Outlined.Check,
+                            contentDescription = null,
                             tint = colors.brand,
                             modifier = Modifier.size(18.dp),
                         )
@@ -871,39 +1415,39 @@ private fun AboutSettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
+            .safeBottomPadding()
             .padding(horizontal = 16.dp)
-            .padding(bottom = 28.dp),
+            .padding(bottom = 12.dp),
     ) {
-        SectionLabel("应用")
+        SectionLabel(stringResource(R.string.section_app))
         SettingsGroup {
             SettingsNavRow(
                 Icons.Outlined.Info,
-                "版本",
-                if (checkingUpdate) "检查中…" else "v${BuildConfig.VERSION_NAME}",
+                stringResource(R.string.version),
+                if (checkingUpdate) stringResource(R.string.checking) else "v${BuildConfig.VERSION_NAME}",
             ) {
                 onCheckUpdate()
             }
-            SettingsNavRow(Icons.Outlined.Description, "开源许可", "MIT") { onShowLicense() }
+            SettingsNavRow(Icons.Outlined.Description, stringResource(R.string.licenses), "MIT") { onShowLicense() }
         }
-        SectionLabel("项目")
+        SectionLabel(stringResource(R.string.section_project))
         SettingsGroup {
-            SettingsNavRow(Icons.Outlined.Link, "GitHub 仓库", "muzhou07/DroidAgent") {
+            SettingsNavRow(Icons.Outlined.Link, stringResource(R.string.github_repo), "muzhou07/DroidAgent") {
                 onOpenUrl("https://github.com/muzhou07/DroidAgent")
             }
-            SettingsNavRow(Icons.Outlined.Link, "作者", "muzhou07") {
+            SettingsNavRow(Icons.Outlined.Link, stringResource(R.string.author), "muzhou07") {
                 onOpenUrl("https://github.com/muzhou07")
             }
         }
-        SectionLabel("参考项目")
+        SectionLabel(stringResource(R.string.section_references))
         SettingsGroup {
-            SettingsNavRow(Icons.Outlined.Link, "DeepSeek chat-demo", "界面参考") {
+            SettingsNavRow(Icons.Outlined.Link, "DeepSeek chat-demo", stringResource(R.string.ref_ui)) {
                 onOpenUrl("https://github.com/deepseek-ai/chat-demo")
             }
-            SettingsNavRow(Icons.Outlined.Link, "DeepSeek Harness", "架构参考") {
+            SettingsNavRow(Icons.Outlined.Link, "DeepSeek Harness", stringResource(R.string.ref_arch)) {
                 onOpenUrl("https://github.com/deepseek-ai/deepseek-harness")
             }
-            SettingsNavRow(Icons.Outlined.Link, "Miuix", "界面参考") {
+            SettingsNavRow(Icons.Outlined.Link, "Miuix", stringResource(R.string.ref_style)) {
                 onOpenUrl("https://github.com/compose-miuix-ui/miuix")
             }
         }
@@ -1029,7 +1573,7 @@ private fun AgentModeRow(mode: AgentMode, selected: Boolean, onClick: () -> Unit
         if (selected) {
             Icon(
                 Icons.Outlined.Check,
-                contentDescription = "已选择",
+                contentDescription = null,
                 tint = colors.brand,
                 modifier = Modifier.size(16.dp),
             )
@@ -1040,10 +1584,10 @@ private fun AgentModeRow(mode: AgentMode, selected: Boolean, onClick: () -> Unit
 @Composable
 private fun PermissionRow(mode: PermissionMode, selected: Boolean, onClick: () -> Unit) {
     val colors = DsTheme.colors
-    val title = when (mode) {
-        PermissionMode.ASK -> "询问"
-        PermissionMode.AUTO -> "自动执行"
-        PermissionMode.READ_ONLY -> "只读"
+    val titleRes = when (mode) {
+        PermissionMode.ASK -> R.string.permission_ask
+        PermissionMode.AUTO -> R.string.permission_auto
+        PermissionMode.READ_ONLY -> R.string.permission_read_only
     }
     Row(
         modifier = Modifier
@@ -1072,7 +1616,7 @@ private fun PermissionRow(mode: PermissionMode, selected: Boolean, onClick: () -
         }
         Spacer(Modifier.width(10.dp))
         Text(
-            title,
+            stringResource(titleRes),
             fontSize = 13.sp,
             color = colors.textPrimary,
             modifier = Modifier.weight(1f),
@@ -1114,10 +1658,14 @@ private fun McpServerRow(
             Text(server.name, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary, maxLines = 1)
             Text(
                 text = when {
-                    !server.enabled -> "已禁用"
-                    state?.connected == true -> "${state.tools.size} 个工具 · ${server.url}"
-                    state?.error != null -> "连接失败：${state.error}"
-                    else -> "连接中… · ${server.url}"
+                    !server.enabled -> stringResource(R.string.mcp_status_disabled)
+                    state?.connected == true -> stringResource(
+                        R.string.mcp_status_connected,
+                        state.tools.size,
+                        server.url,
+                    )
+                    state?.error != null -> stringResource(R.string.mcp_status_error, state.error.orEmpty())
+                    else -> stringResource(R.string.mcp_status_connecting, server.url)
                 },
                 fontSize = 10.sp,
                 lineHeight = 14.sp,
@@ -1127,10 +1675,20 @@ private fun McpServerRow(
             )
         }
         IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
-            Icon(Icons.Outlined.Edit, contentDescription = "编辑", tint = colors.textTertiary, modifier = Modifier.size(15.dp))
+            Icon(
+                Icons.Outlined.Edit,
+                contentDescription = stringResource(R.string.action_edit),
+                tint = colors.textTertiary,
+                modifier = Modifier.size(15.dp),
+            )
         }
         IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-            Icon(Icons.Outlined.Delete, contentDescription = "删除", tint = colors.textTertiary, modifier = Modifier.size(15.dp))
+            Icon(
+                Icons.Outlined.Delete,
+                contentDescription = stringResource(R.string.action_delete),
+                tint = colors.textTertiary,
+                modifier = Modifier.size(15.dp),
+            )
         }
         Switch(
             checked = server.enabled,
@@ -1152,15 +1710,17 @@ private fun McpEditDialog(
     val enabled = existing?.enabled ?: true
     var error by remember { mutableStateOf<String?>(null) }
     val colors = DsTheme.colors
+    val nameUrlEmpty = stringResource(R.string.mcp_name_url_empty)
+    val urlScheme = stringResource(R.string.mcp_url_scheme)
 
     fun save() {
         val trimmedUrl = url.trim()
         if (name.isBlank() || trimmedUrl.isBlank()) {
-            error = "名称与 URL 不能为空"
+            error = nameUrlEmpty
             return
         }
         if (!trimmedUrl.startsWith("http://") && !trimmedUrl.startsWith("https://")) {
-            error = "URL 必须以 http:// 或 https:// 开头"
+            error = urlScheme
             return
         }
         onSave(
@@ -1176,22 +1736,22 @@ private fun McpEditDialog(
     }
 
     MiuixWindowDialog(
-        title = if (existing == null) "添加 MCP 服务器" else "编辑 MCP 服务器",
+        title = stringResource(if (existing == null) R.string.add_mcp_title else R.string.edit_mcp_title),
         onDismissRequest = onDismiss,
-        dismissText = "取消",
-        confirmText = "保存",
+        dismissText = stringResource(R.string.action_cancel),
+        confirmText = stringResource(R.string.action_save),
         onConfirm = { save() },
     ) {
-        SettingsField("名称", name, { name = it }, placeholder = "GitHub MCP")
+        SettingsField(stringResource(R.string.name_label), name, { name = it }, placeholder = "GitHub MCP")
         SettingsField(
-            "服务器 URL",
+            stringResource(R.string.server_url),
             url,
             { url = it },
             placeholder = "https://example.com/mcp",
             keyboardType = KeyboardType.Uri,
         )
         SettingsField(
-            "请求头（每行 Key: Value）",
+            stringResource(R.string.headers_label),
             headers,
             { headers = it },
             placeholder = "Authorization: Bearer …",
@@ -1204,10 +1764,25 @@ private fun McpEditDialog(
     }
 }
 
-private fun themeLabel(mode: ThemeMode): String = when (mode) {
-    ThemeMode.SYSTEM -> "跟随系统"
-    ThemeMode.LIGHT -> "浅色"
-    ThemeMode.DARK -> "深色"
+private fun themeLabelRes(mode: ThemeMode): Int = when (mode) {
+    ThemeMode.SYSTEM -> R.string.theme_system
+    ThemeMode.LIGHT -> R.string.theme_light
+    ThemeMode.DARK -> R.string.theme_dark
+}
+
+private fun languageLabelRes(tag: String): Int = when (tag) {
+    AppLocale.CHINESE -> R.string.language_zh
+    AppLocale.ENGLISH -> R.string.language_en
+    else -> R.string.language_system
+}
+
+private fun android.content.Context.findActivity(): Activity? {
+    var ctx: android.content.Context = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
 }
 
 private fun headersToText(headers: Map<String, String>): String =

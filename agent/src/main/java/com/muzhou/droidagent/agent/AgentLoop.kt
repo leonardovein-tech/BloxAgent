@@ -6,10 +6,10 @@ import com.muzhou.droidagent.agent.llm.OpenAiClient
 import com.muzhou.droidagent.agent.llm.ToolCall
 import com.muzhou.droidagent.agent.llm.FunctionCall
 import com.muzhou.droidagent.agent.llm.Usage
-import com.muzhou.droidagent.agent.tool.AgentTool
 import com.muzhou.droidagent.agent.tool.ApprovalDecision
 import com.muzhou.droidagent.agent.tool.ApprovalRequest
 import com.muzhou.droidagent.agent.tool.ToolContext
+import com.muzhou.droidagent.agent.tool.ToolPolicy
 import com.muzhou.droidagent.agent.tool.ToolRegistry
 import com.muzhou.droidagent.agent.tool.ToolResult
 import com.muzhou.droidagent.agent.util.AgentJson
@@ -69,7 +69,7 @@ class AgentLoop(
         val settings = settingsProvider()
         val maxRounds = settings.maxIterations.coerceIn(1, 200)
         if (history.none { it.role == "user" }) {
-            eventSink(AgentEvent.Error("没有可处理的用户消息", fatal = true))
+            eventSink(AgentEvent.Error(settings.strings.noUserMessage(), fatal = true))
             return
         }
         var round = 0
@@ -145,7 +145,7 @@ class AgentLoop(
                 }
             } catch (cancelled: CancellationException) {
                 val elapsedMs = System.currentTimeMillis() - roundStart
-                if (text.isNotEmpty() || reasoning.isNotEmpty()) {
+                if (text.isNotBlank() || reasoning.isNotBlank()) {
                     val partial = ChatMessage.assistant(text.toString(), reasoning.toString())
                     history.add(partial)
                     withContext(NonCancellable) {
@@ -170,9 +170,9 @@ class AgentLoop(
             val toolCalls = accumulator.build()
             if (text.isEmpty() && reasoning.isEmpty() && toolCalls.isEmpty()) {
                 if (streamError != null) {
-                    eventSink(AgentEvent.Error("模型请求失败：$streamError", fatal = true))
+                    eventSink(AgentEvent.Error(settings.strings.modelRequestFailed(streamError.toString()), fatal = true))
                 } else {
-                    eventSink(AgentEvent.Error("模型未返回任何内容", fatal = true))
+                    eventSink(AgentEvent.Error(settings.strings.modelEmptyResponse(), fatal = true))
                 }
                 eventSink(AgentEvent.Finished)
                 return
@@ -206,7 +206,7 @@ class AgentLoop(
             )
 
             if (streamError != null) {
-                eventSink(AgentEvent.Error("响应中断：$streamError", fatal = true))
+                eventSink(AgentEvent.Error(settings.strings.responseInterrupted(streamError.toString()), fatal = true))
                 eventSink(AgentEvent.Finished)
                 return
             }
@@ -221,11 +221,14 @@ class AgentLoop(
                 val args = parseArguments(call.function.arguments)
                 eventSink(AgentEvent.ToolCallStarted(call.id, call.function.name, call.function.arguments))
                 val result = if (args == null) {
-                    ToolResult("工具参数不是合法的 JSON：${call.function.arguments.take(500)}", isError = true)
+                    ToolResult(
+                        toolContext.settings.strings.invalidToolArguments(call.function.arguments.take(500)),
+                        isError = true,
+                    )
                 } else {
                     executeTool(call, args)
                 }
-                val toolMessage = ChatMessage.tool(call.id, call.function.name, result.content)
+                val toolMessage = ChatMessage.tool(call.id, call.function.name, result.content, result.isError)
                 history.add(toolMessage)
                 withContext(NonCancellable) {
                     onMessage(CommittedMessage("msg_" + UUID.randomUUID().toString().take(8), toolMessage))
@@ -241,63 +244,51 @@ class AgentLoop(
                 )
             }
         }
-        eventSink(AgentEvent.Error("已达到最大工具调用轮次（$maxRounds），已停止。可发送“继续”让 Agent 接着做。", fatal = false))
+        eventSink(AgentEvent.Error(settings.strings.maxRoundsReached(maxRounds), fatal = false))
         eventSink(AgentEvent.Finished)
     }
 
     private suspend fun executeTool(call: ToolCall, args: JsonObject): ToolResult {
         val tool = registry.find(call.function.name)
-            ?: return ToolResult("未知工具：${call.function.name}", isError = true)
-        if (toolContext.settings.agentMode == AgentMode.PLAN && tool.mutating) {
-            return ToolResult(
-                "当前为 Plan 模式，不能执行修改或命令操作：${tool.name}。请先给出计划，等待切换到 Action 模式。",
-                isError = true,
-            )
+            ?: return ToolResult(toolContext.settings.strings.unknownTool(call.function.name), isError = true)
+        ToolPolicy.blockedReason(tool, toolContext.settings)?.let { reason ->
+            return ToolResult(reason, isError = true)
         }
-        if (tool.mutating) {
-            when (toolContext.settings.permissionMode) {
-                PermissionMode.READ_ONLY -> return ToolResult(
-                    "当前为只读权限模式，已拒绝写入/执行操作：${tool.name}",
-                    isError = true,
-                )
-                PermissionMode.ASK -> {
-                    if (tool.name !in toolContext.session.allowedTools) {
-                        val preview = runCatching { tool.approvalPreview(args, toolContext) }
-                            .getOrElse {
-                                com.muzhou.droidagent.agent.tool.ApprovalPreview(
-                                    title = tool.summarize(args),
-                                    detail = args.toString().take(4000),
-                                )
-                            }
-                        val decision = toolContext.approval.request(
-                            ApprovalRequest(
-                                toolName = tool.name,
-                                title = preview.title,
-                                detail = preview.detail,
-                                diff = preview.diff,
-                            ),
+        if (tool.mutating && toolContext.settings.permissionMode == PermissionMode.ASK) {
+            if (tool.name !in toolContext.session.allowedTools) {
+                val preview = runCatching { tool.approvalPreview(args, toolContext) }
+                    .getOrElse {
+                        com.muzhou.droidagent.agent.tool.ApprovalPreview(
+                            title = tool.summarize(args),
+                            detail = args.toString().take(4000),
                         )
-                        when (decision) {
-                            ApprovalDecision.DENY -> return ToolResult(
-                                "用户拒绝了工具调用“${tool.name}”。不要重复相同操作，可改用其他方案或询问用户。",
-                                isError = true,
-                            )
-                            ApprovalDecision.ALLOW_SESSION -> toolContext.session.allowedTools.add(tool.name)
-                            ApprovalDecision.ALLOW_ONCE -> Unit
-                        }
                     }
+                val decision = toolContext.approval.request(
+                    ApprovalRequest(
+                        toolName = tool.name,
+                        title = preview.title,
+                        detail = preview.detail,
+                        diff = preview.diff,
+                    ),
+                )
+                when (decision) {
+                    ApprovalDecision.DENY -> return ToolResult(
+                        toolContext.settings.strings.approvalDenied(tool.name),
+                        isError = true,
+                    )
+                    ApprovalDecision.ALLOW_SESSION -> toolContext.session.allowedTools.add(tool.name)
+                    ApprovalDecision.ALLOW_ONCE -> Unit
                 }
-                PermissionMode.AUTO -> Unit
             }
         }
         return try {
             withTimeout(600_000) { tool.execute(args, toolContext) }
         } catch (timeout: TimeoutCancellationException) {
-            ToolResult("工具执行超时（10 分钟）：${tool.name}", isError = true)
+            ToolResult(toolContext.settings.strings.toolTimeout(tool.name), isError = true)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
-            ToolResult("工具执行失败：${e.message ?: e.javaClass.simpleName}", isError = true)
+            ToolResult(toolContext.settings.strings.toolFailed(e.message), isError = true)
         }
     }
 
@@ -328,14 +319,78 @@ class AgentLoop(
         return found.joinToString("\n\n").ifBlank { null }
     }
 
-    private fun prepareForRequest(history: List<ChatMessage>): List<ChatMessage> = history.map { message ->
-        val text = message.plainText()
-        if (message.role == "tool" && text.length > 24_000) {
-            message.copyWithContent(text.take(24_000) + "\n…（工具输出过长，已截断）")
-        } else if (message.role == "assistant" && text.length > 32_000) {
-            message.copyWithContent(text.take(32_000) + "\n…（内容已截断）")
+    /**
+     * Sanitizes the history before a model request:
+     * - drops assistant messages with no text and no tool calls (reasoning-only or empty);
+     * - drops orphan tool results;
+     * - fills missing tool results so every tool_call has a matching tool message;
+     * - never echoes reasoning_content back to the provider.
+     */
+    private fun prepareForRequest(history: List<ChatMessage>): List<ChatMessage> {
+        val output = ArrayList<ChatMessage>(history.size + 4)
+        val pending = LinkedHashMap<String, String>()
+
+        fun flushPending() {
+            pending.forEach { (id, name) ->
+                output.add(
+                    ChatMessage.tool(
+                        id,
+                        name,
+                        "Tool call was interrupted before returning a result.",
+                    ),
+                )
+            }
+            pending.clear()
+        }
+
+        for (message in history) {
+            when (message.role) {
+                "assistant" -> {
+                    val text = message.plainText()
+                    if (text.isBlank() && message.toolCalls.isNullOrEmpty()) continue
+                    flushPending()
+                    output.add(normalizeForRequest(message, text))
+                    message.toolCalls?.forEach { pending[it.id] = it.function.name }
+                }
+
+                "tool" -> {
+                    val id = message.toolCallId ?: continue
+                    if (pending.remove(id) == null) continue
+                    val text = message.plainText()
+                    val clean = message.copy(isError = null)
+                    output.add(
+                        if (text.isBlank()) {
+                            clean.copyWithContent("(empty tool result)")
+                        } else {
+                            normalizeForRequest(clean, text)
+                        },
+                    )
+                }
+
+                else -> {
+                    flushPending()
+                    output.add(message)
+                }
+            }
+        }
+        flushPending()
+        return output
+    }
+
+    private fun normalizeForRequest(message: ChatMessage, text: String): ChatMessage {
+        val normalized = if (message.role == "assistant") {
+            message.copy(reasoningContent = null)
         } else {
             message
+        }
+        return when {
+            normalized.role == "tool" && text.length > 24_000 ->
+                normalized.copyWithContent(text.take(24_000) + "\n…(tool output truncated)")
+
+            normalized.role == "assistant" && text.length > 32_000 ->
+                normalized.copyWithContent(text.take(32_000) + "\n…(content truncated)")
+
+            else -> normalized
         }
     }
 
@@ -356,7 +411,7 @@ class AgentLoop(
             client.complete(
                 config = settingsProvider().llmConfig(),
                 messages = listOf(
-                    ChatMessage.system("你是对话压缩器，只输出摘要正文。"),
+                    ChatMessage.system("You are a conversation summarizer. Output only the summary body."),
                     ChatMessage.user(PromptBuilder.compactionPrompt(transcript)),
                 ),
                 maxTokens = 1400,
@@ -368,12 +423,12 @@ class AgentLoop(
             null
         }
         val summaryText = summary?.takeIf { it.isNotBlank() }
-            ?: "（较早的 ${dropped.size} 条消息已省略以节省上下文。已修改内容仍保留在工作区中。）"
+            ?: "(Earlier ${dropped.size} messages were omitted to save context. Modified files remain in the workspace.)"
         history.subList(0, split).clear()
         history.add(
             0,
             ChatMessage.system(
-                "[上下文压缩摘要]\n$summaryText\n\n（以上为历史对话摘要，后续请基于工作区真实文件继续工作。）",
+                "[Conversation summary]\n$summaryText\n\n(Above is a summary of earlier conversation; continue based on the real files in the workspace.)",
             ),
         )
         eventSink(AgentEvent.Compaction)

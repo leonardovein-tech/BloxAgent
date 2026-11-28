@@ -2,11 +2,27 @@
 
 > 本文件供在本仓库工作的开发者和 AI 编码工具参考。作者：[muzhou07](https://github.com/muzhou07)。
 
+## 0. 项目目标与开发格言
+
+> **拒绝多余功能，只做最纯粹的 Android AI Agent。**
+
+DroidAgent 只做一件事：把 AI Agent 以原生 Android 应用的方式做好——读文件、执行命令、抓取网页、调用工具、完成任务。不做平台，不做生态，不堆功能。
+
+任何改动合入前依次回答：
+
+1. 它是否直接提升 Agent 在手机上完成任务的能力或可靠性？
+2. 去掉它，核心流程是否仍然完整？如果完整，就不要加。
+3. 它是否引入新的常驻服务、后台进程、账号体系或远程依赖？能不加就不加。
+4. 它是否能用更少的设置项、更少的入口表达？能合并就合并。
+5. 它是否只是“看起来更完整”，而不是“用起来更可靠”？是则拒绝。
+
+保持：原生 Kotlin + Compose、单机优先、本地优先、无 WebView、无遥测。
+
 ## 1. 项目事实
 
 - **形态**：原生 Android 应用，Kotlin + Jetpack Compose，不使用 Node、WebView、React Native。
 - **包名**：`com.muzhou.droidagent`；Debug 变体为 `com.muzhou.droidagent.debug`。
-- **版本**：`1.1.0`（versionCode 3）。
+- **版本**：`1.2.0`（versionCode 4）。
 - **SDK**：`minSdk 26`、`targetSdk 35`、`compileSdk 35`。
 - **工具链**：JDK 17、Gradle 8.9、AGP 8.7.3、Kotlin 2.0.21。
 - **模块**：
@@ -33,6 +49,7 @@
 9. 新对话页为默认页；首条消息后由模型生成会话标题。
 10. 应用图标为蓝底白色网络节点，保留 Android 13 `monochrome` 主题图标。
 11. Plan / Action 模式：Plan 只提供只读工具与规划能力；Action 可执行完整任务。入口位于输入区思考强度左侧。
+12. 多语言：界面文案必须放在 `res/values/strings.xml`（英文默认）与 `res/values-zh/strings.xml`（中文），Compose 使用 `stringResource`，不得在 UI 代码中直接写死文案；语言设置位于设置 → 应用 → 语言。
 
 ## 3. 代码地图
 
@@ -190,9 +207,9 @@ keyPassword=******
 - 关键手工流程：对话、审批、写文件、Shell、MCP、错误冷启动、上次工作区、Termux（如可用）
 
 ### 发布检查
-1. 更新 `README.md` 的功能、限制与测试覆盖。
+1. 更新 `README.md`（英文主文档）与 `README_zh.md`（中文）的功能、限制与测试覆盖。
 2. 更新 `SECURITY.md`（安全相关改动）。
-3. 更新 `docs/RELEASE_NOTES_v1.1.0.md`（用户可见改动、产物、签名指纹）。
+3. 更新 `docs/RELEASE_NOTES_v1.2.0.md`（用户可见改动、产物、签名指纹）。
 4. 更新 `THIRD_PARTY_NOTICES.md`（新增依赖/参考项目）。
 5. 更新截图（UI 改动）。
 6. 确认 `git status` 不包含密钥、APK、日志、数据库。
@@ -200,7 +217,8 @@ keyPassword=******
 
 ## 7. 常见坑
 
-- **WSL 构建不稳定**：避免 `-Dkotlin.compiler.execution.strategy=in-process`；必要时加 `--max-workers=1 --no-daemon`。
+- **WSL 构建内存**：`~/.wslconfig` 限制 WSL 最多 8GB；仓库 `gradle.properties` 限制 Gradle 3.5GB、Kotlin 守护进程 1.5GB、`workers.max=2`、关闭并行。不要再在命令行用 `-Dorg.gradle.jvmargs` 覆盖这些值，否则可能触发整机内存耗尽。
+- **WSL 构建不稳定**：避免 `-Dkotlin.compiler.execution.strategy=in-process`；必要时加 `--no-daemon`。
 - **Termux 不执行**：先查 `allow-external-apps=true`、`termux-setup-storage`、RUN_COMMAND 权限。
 - **R8**：新增反射/序列化类型时检查 `app/proguard-rules.pro` 与 `agent/consumer-rules.pro`。
 - **数据库**：表结构变更通过 migration 完成。
@@ -213,9 +231,10 @@ keyPassword=******
 
 任何变更完成后，检查是否需要同步：
 
-- `README.md`：功能、构建、测试、限制、用法
+- `README.md`：英文主文档（功能、构建、测试、限制、用法）
+- `README_zh.md`：中文版 README，与英文版保持同步
 - `SECURITY.md`：安全设计、已知风险、报告渠道
-- `docs/RELEASE_NOTES_v1.1.0.md`：版本说明与产物
+- `docs/RELEASE_NOTES_v1.2.0.md`：版本说明与产物
 - `THIRD_PARTY_NOTICES.md`：依赖与参考项目
 - `AGENTS.md`：开发流程、约束、命令
 - `docs/screenshots/`：UI 变化

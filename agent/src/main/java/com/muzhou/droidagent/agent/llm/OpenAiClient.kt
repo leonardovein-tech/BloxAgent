@@ -67,7 +67,7 @@ class OpenAiClient(
                     throw LlmException(httpErrorMessage(resp.code, resp.body?.string()))
                 }
                 val contentType = resp.header("Content-Type").orEmpty().lowercase()
-                val source = resp.body?.source() ?: throw LlmException("响应体为空")
+                val source = resp.body?.source() ?: throw LlmException("Response body is empty")
                 if (contentType.contains("application/json") && !contentType.contains("event-stream")) {
                     val text = source.readUtf8()
                     emitFullCompletion(text, onEvent)
@@ -93,7 +93,7 @@ class OpenAiClient(
                         return
                     }
                     chunk.error?.let { error ->
-                        throw LlmException(error.message ?: "API 返回错误")
+                        throw LlmException(error.message ?: "API returned an error")
                     }
                     chunk.usage?.let { onEvent(LlmEvent.Used(it)) }
                     for (choice in chunk.choices) {
@@ -143,7 +143,7 @@ class OpenAiClient(
             throw e
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
-            throw LlmException("网络错误：${e.message ?: e.javaClass.simpleName}", e)
+            throw LlmException("Network error: ${e.message ?: e.javaClass.simpleName}", e)
         } finally {
             cancelHandle.dispose()
         }
@@ -174,11 +174,11 @@ class OpenAiClient(
                 val parsed = try {
                     AgentJson.json.decodeFromString(CompletionResponse.serializer(), text)
                 } catch (e: Exception) {
-                    throw LlmException("无法解析 API 响应：${e.message}")
+                    throw LlmException("Unable to parse API response: ${e.message}")
                 }
-                parsed.error?.let { throw LlmException(it.message ?: "API 返回错误") }
+                parsed.error?.let { throw LlmException(it.message ?: "API returned an error") }
                 parsed.choices.firstOrNull()?.message?.plainText()
-                    ?: throw LlmException("API 未返回内容")
+                    ?: throw LlmException("API returned no content")
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -186,7 +186,7 @@ class OpenAiClient(
             throw e
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
-            throw LlmException("网络错误：${e.message ?: e.javaClass.simpleName}", e)
+            throw LlmException("Network error: ${e.message ?: e.javaClass.simpleName}", e)
         } finally {
             cancelHandle.dispose()
         }
@@ -199,10 +199,10 @@ class OpenAiClient(
         val parsed = try {
             AgentJson.json.decodeFromString(CompletionResponse.serializer(), text)
         } catch (e: Exception) {
-            throw LlmException("无法解析 API 响应：${e.message}")
+            throw LlmException("Unable to parse API response: ${e.message}")
         }
-        parsed.error?.let { throw LlmException(it.message ?: "API 返回错误") }
-        val choice = parsed.choices.firstOrNull() ?: throw LlmException("API 未返回内容")
+        parsed.error?.let { throw LlmException(it.message ?: "API returned an error") }
+        val choice = parsed.choices.firstOrNull() ?: throw LlmException("API returned no content")
         parsed.usage?.let { onEvent(LlmEvent.Used(it)) }
         choice.message.reasoningContent?.takeIf { it.isNotBlank() }?.let {
             onEvent(LlmEvent.Reasoning(it))
@@ -219,7 +219,7 @@ class OpenAiClient(
     private fun buildRequest(config: LlmConfig, body: ChatRequest): Request {
         val payload = AgentJson.json.encodeToString(ChatRequest.serializer(), body)
         val url = endpoint(config.baseUrl).toHttpUrlOrNull()
-            ?: throw LlmException("无效的 API 地址：${config.baseUrl}")
+            ?: throw LlmException("Invalid API URL: ${config.baseUrl}")
         val builder = Request.Builder()
             .url(url)
             .post(payload.toRequestBody(JSON_MEDIA))
@@ -236,9 +236,9 @@ class OpenAiClient(
 
     private fun endpoint(rawBase: String): String {
         val base = rawBase.trim().trimEnd('/')
-        if (base.isEmpty()) throw LlmException("API 地址为空，请在设置中填写 Base URL")
+        if (base.isEmpty()) throw LlmException("API address is empty; set a Base URL in settings")
         val url = base.toHttpUrlOrNull()
-            ?: throw LlmException("无效的 API 地址：$rawBase")
+            ?: throw LlmException("Invalid API URL: $rawBase")
         if (url.encodedPath.endsWith("/chat/completions")) return base
         val root = if (url.encodedPath.isBlank() || url.encodedPath == "/") "$base/v1" else base
         return "$root/chat/completions"
@@ -254,8 +254,8 @@ class OpenAiClient(
             is JsonPrimitive -> error.contentOrNull
             else -> null
         }
-        val detail = message ?: raw.takeIf { it.isNotBlank() }?.let { truncateTail(it, 800) } ?: "无响应内容"
-        return "API 请求失败（HTTP $code）：$detail"
+        val detail = message ?: raw.takeIf { it.isNotBlank() }?.let { truncateTail(it, 800) } ?: "no response content"
+        return "API request failed (HTTP $code): $detail"
     }
 
     private fun clientFor(config: LlmConfig): OkHttpClient {

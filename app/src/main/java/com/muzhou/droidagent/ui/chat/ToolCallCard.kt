@@ -1,6 +1,7 @@
 package com.muzhou.droidagent.ui.chat
 
 import com.muzhou.droidagent.agent.util.AgentJson
+import com.muzhou.droidagent.R
 import com.muzhou.droidagent.ui.theme.DsTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,7 +66,7 @@ private val PRETTY_JSON = Json { prettyPrint = true }
 fun ToolCallCard(call: UiToolCall) {
     val colors = DsTheme.colors
     var expanded by rememberSaveable(call.id) { mutableStateOf(call.status == ToolStatus.ERROR) }
-    val subtitle = remember(call.arguments, call.name) { toolSubtitle(call) }
+    val subtitle = toolSubtitle(call)
     val icon = toolIcon(call.name)
     val borderColor = when (call.status) {
         ToolStatus.ERROR -> colors.danger.copy(alpha = 0.45f)
@@ -113,7 +115,8 @@ fun ToolCallCard(call: UiToolCall) {
             ToolStatusView(call.status)
             Icon(
                 if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                contentDescription = if (expanded) "收起" else "展开",
+                contentDescription = if (expanded) stringResource(R.string.chat_collapse)
+                else stringResource(R.string.chat_expand),
                 tint = colors.textTertiary,
                 modifier = Modifier
                     .padding(start = 3.dp)
@@ -129,17 +132,20 @@ fun ToolCallCard(call: UiToolCall) {
             ) {
                 val prettyArgs = remember(call.arguments) { prettyJson(call.arguments) }
                 if (prettyArgs.isNotBlank()) {
-                    Label("参数")
+                    Label(stringResource(R.string.chat_tool_arguments))
                     CodeBox(prettyArgs, colors.textSecondary)
                 }
                 if (call.output.isNotBlank()) {
-                    Label(if (call.status == ToolStatus.ERROR) "错误输出" else "输出")
+                    Label(
+                        if (call.status == ToolStatus.ERROR) stringResource(R.string.chat_tool_error_output)
+                        else stringResource(R.string.chat_tool_output),
+                    )
                     CodeBox(
                         call.output.take(30_000),
                         if (call.status == ToolStatus.ERROR) colors.danger else colors.textPrimary,
                     )
                 } else if (call.status == ToolStatus.RUNNING) {
-                    Text("正在执行…", fontSize = 12.sp, color = colors.textTertiary)
+                    Text(stringResource(R.string.chat_tool_running), fontSize = 12.sp, color = colors.textTertiary)
                 }
             }
         }
@@ -191,19 +197,19 @@ private fun ToolStatusView(status: ToolStatus) {
         )
         ToolStatus.DONE -> Icon(
             Icons.Filled.CheckCircle,
-            contentDescription = "完成",
+            contentDescription = stringResource(R.string.chat_tool_done),
             tint = colors.success,
             modifier = Modifier.size(16.dp),
         )
         ToolStatus.ERROR -> Icon(
             Icons.Filled.ErrorOutline,
-            contentDescription = "失败",
+            contentDescription = stringResource(R.string.chat_tool_failed),
             tint = colors.danger,
             modifier = Modifier.size(16.dp),
         )
         ToolStatus.WAITING -> Icon(
             Icons.Outlined.Code,
-            contentDescription = "等待",
+            contentDescription = stringResource(R.string.chat_tool_waiting),
             tint = colors.textTertiary,
             modifier = Modifier.size(15.dp),
         )
@@ -218,30 +224,28 @@ private fun prettyJson(raw: String): String {
     }.getOrDefault(raw.take(4000))
 }
 
+@Composable
 private fun displayName(name: String): String = when {
-    name.startsWith("mcp__") -> {
-        val parts = name.removePrefix("mcp__").split("__")
-        if (parts.size >= 2) "${parts[0]} · ${parts.drop(1).joinToString("_")}" else name
-    }
+    name.startsWith("mcp_") -> "MCP · " + name.removePrefix("mcp_")
     else -> when (name) {
-        "read_file" -> "读取文件"
-        "write_file" -> "写入文件"
-        "edit_file" -> "编辑文件"
-        "list_dir" -> "浏览目录"
-        "glob" -> "查找文件"
-        "grep" -> "搜索内容"
-        "delete_file" -> "删除文件"
-        "run_shell" -> "Shell"
-        "web_search" -> "网络搜索"
-        "web_fetch" -> "网页抓取"
-        "todo_write" -> "更新清单"
-        "task" -> "子代理"
+        "read_file" -> stringResource(R.string.tool_read_file)
+        "write_file" -> stringResource(R.string.tool_write_file)
+        "edit_file" -> stringResource(R.string.tool_edit_file)
+        "list_dir" -> stringResource(R.string.tool_list_dir)
+        "glob" -> stringResource(R.string.tool_glob)
+        "grep" -> stringResource(R.string.tool_grep)
+        "delete_file" -> stringResource(R.string.tool_delete_file)
+        "run_shell" -> stringResource(R.string.tool_run_shell)
+        "web_search" -> stringResource(R.string.tool_web_search)
+        "web_fetch" -> stringResource(R.string.tool_web_fetch)
+        "todo_write" -> stringResource(R.string.tool_todo_write)
+        "task" -> stringResource(R.string.tool_task)
         else -> name
     }
 }
 
 private fun toolIcon(name: String): ImageVector = when {
-    name.startsWith("mcp__") -> Icons.Outlined.Build
+    name.startsWith("mcp_") -> Icons.Outlined.Build
     else -> when (name) {
         "run_shell" -> Icons.Outlined.Terminal
         "read_file" -> Icons.Outlined.Description
@@ -255,6 +259,7 @@ private fun toolIcon(name: String): ImageVector = when {
     }
 }
 
+@Composable
 private fun toolSubtitle(call: UiToolCall): String {
     val args = runCatching { AgentJson.parseObjectOrNull(call.arguments) }.getOrNull() ?: return ""
     fun value(key: String): String? =
@@ -263,7 +268,7 @@ private fun toolSubtitle(call: UiToolCall): String {
     return when (call.name) {
         "run_shell" -> value("command")?.replace(Regex("\\s+"), " ")?.take(120).orEmpty()
         "read_file", "write_file", "edit_file", "delete_file", "list_dir" -> value("path")
-            ?.let { if (it == ".") "工作区根目录" else it }
+            ?.let { if (it == ".") stringResource(R.string.chat_workspace_root) else it }
             .orEmpty()
         "glob" -> value("pattern")?.let { "pattern: $it" }.orEmpty()
         "grep" -> value("pattern")?.let { "pattern: $it" }.orEmpty()

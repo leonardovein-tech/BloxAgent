@@ -2,60 +2,53 @@ package com.muzhou.droidagent.agent.tool
 
 import com.muzhou.droidagent.agent.util.formatBytes
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.JsonArray
 
 private const val MAX_TOOL_OUTPUT = 60_000
 
 class ReadFileTool : AgentTool {
     override val name = "read_file"
     override val description =
-        "读取工作区内的文本文件。返回带行号的内容。支持 offset/limit 分段读取大文件。"
+        "Read a text file inside the workspace. Returns content with line numbers. " +
+            "Use offset/limit to read large files in chunks."
     override val parameters = Schemas.objectSchema(
         mapOf(
-            "path" to Schemas.string("相对于工作区根目录的文件路径"),
-            "offset" to Schemas.integer("起始行号（从 1 开始）", 1),
-            "limit" to Schemas.integer("最多读取的行数", 2000),
+            "path" to Schemas.string("File path relative to the workspace root"),
+            "offset" to Schemas.integer("Starting line number (1-based)", 1),
+            "limit" to Schemas.integer("Maximum number of lines to read", 2000),
         ),
         required = listOf("path"),
     )
 
     override fun summarize(arguments: JsonObject): String =
-        "读取 ${arguments.optionalString("path").orEmpty()}"
+        "Read ${arguments.optionalString("path").orEmpty()}"
 
     override suspend fun execute(arguments: JsonObject, ctx: ToolContext): ToolResult {
         val path = arguments.stringArg("path")
         val offset = arguments.intArg("offset", 1).coerceAtLeast(1)
         val limit = arguments.intArg("limit", 2000).coerceIn(1, 5000)
         val text = ctx.vfs.readText(path)
+        val strings = ctx.settings.strings
         if (text.indexOf('\u0000') >= 0) {
-            return ToolResult("无法读取二进制文件：$path", isError = true)
+            return ToolResult(strings.fileBinary(path), isError = true)
         }
         val lines = text.split('\n')
         val total = lines.size
         if (offset > total) {
-            return ToolResult("文件 $path 共 $total 行，起始行 $offset 超出末尾。", isError = true)
+            return ToolResult(strings.fileRange(path, total, offset), isError = true)
         }
         val end = minOf(total, offset + limit - 1)
         val out = StringBuilder()
-        out.append("文件：").append(path).append("（共 ").append(total).append(" 行，显示 ")
-            .append(offset).append('-').append(end).append("）\n")
+        out.append(strings.fileReadHeader(path, total, offset, end))
         for (index in offset..end) {
             val line = lines[index - 1].removeSuffix("\r")
             out.append(index.toString().padStart(6)).append("  ").append(line).append('\n')
             if (out.length > MAX_TOOL_OUTPUT) {
-                out.append("…（输出过长已截断，请使用 offset/limit 分段读取）")
+                out.append(strings.outputTruncatedReadMore())
                 break
             }
         }
-        if (end < total) out.append("…（还有 ").append(total - end).append(" 行未显示）")
+        if (end < total) out.append(strings.remainingLines(total - end))
         return ToolResult(out.toString())
     }
 }
@@ -63,18 +56,19 @@ class ReadFileTool : AgentTool {
 class WriteFileTool : AgentTool {
     override val name = "write_file"
     override val description =
-        "创建或覆盖写入工作区内的文本文件。会自动创建父目录。修改已有文件前应优先使用 edit_file。"
+        "Create or overwrite a text file inside the workspace. Parent directories are created automatically. " +
+            "Prefer edit_file when modifying an existing file."
     override val parameters = Schemas.objectSchema(
         mapOf(
-            "path" to Schemas.string("相对于工作区根目录的文件路径"),
-            "content" to Schemas.string("要写入的完整文件内容"),
+            "path" to Schemas.string("File path relative to the workspace root"),
+            "content" to Schemas.string("Full file content to write"),
         ),
         required = listOf("path", "content"),
     )
     override val mutating = true
 
     override fun summarize(arguments: JsonObject): String =
-        "写入 ${arguments.optionalString("path").orEmpty()}"
+        "Write ${arguments.optionalString("path").orEmpty()}"
 
     override suspend fun approvalPreview(arguments: JsonObject, ctx: ToolContext): ApprovalPreview {
         val path = arguments.stringArg("path")
@@ -82,11 +76,11 @@ class WriteFileTool : AgentTool {
         val exists = runCatching { ctx.vfs.exists(path) }.getOrDefault(false)
         val lines = content.lines()
         val diff = lines.take(250).joinToString("\n") { "+ $it" } +
-            if (lines.size > 250) "\n…（其余 ${lines.size - 250} 行省略）" else ""
+            if (lines.size > 250) "\n… (${lines.size - 250} more lines omitted)" else ""
         return ApprovalPreview(
-            title = "写入文件",
-            detail = "$path\n${lines.size} 行 · ${formatBytes(content.toByteArray().size.toLong())}" +
-                if (exists) "\n⚠️ 文件已存在，将被完整覆盖" else "\n将创建新文件",
+            title = "Write file",
+            detail = "$path\n${lines.size} lines · ${formatBytes(content.toByteArray().size.toLong())}" +
+                if (exists) "\n⚠️ File already exists and will be fully overwritten" else "\nA new file will be created",
             diff = diff,
         )
     }
@@ -94,13 +88,14 @@ class WriteFileTool : AgentTool {
     override suspend fun execute(arguments: JsonObject, ctx: ToolContext): ToolResult {
         val path = arguments.stringArg("path")
         val content = arguments.stringArg("content")
+        val strings = ctx.settings.strings
         if (content.toByteArray().size > 2 * 1024 * 1024) {
-            return ToolResult("内容超过 2MB，拒绝写入。请拆分文件。", isError = true)
+            return ToolResult(strings.contentTooLarge(), isError = true)
         }
         ctx.vfs.writeText(path, content)
         return ToolResult(
-            "已写入 $path（${content.lines().size} 行，${formatBytes(content.toByteArray().size.toLong())}）",
-            summary = "已写入 $path",
+            strings.fileWritten(path, content.lines().size, formatBytes(content.toByteArray().size.toLong())),
+            summary = strings.summaryWritten(path),
         )
     }
 }
@@ -108,21 +103,21 @@ class WriteFileTool : AgentTool {
 class EditFileTool : AgentTool {
     override val name = "edit_file"
     override val description =
-        "精确替换文件中的一段文本。old_string 必须与文件内容完全一致（包括缩进）。" +
-            "若 old_string 出现多次，需设置 replace_all=true。修改前建议先 read_file。"
+        "Replace an exact segment of text in a file. old_string must match the file content exactly (including indentation). " +
+            "If old_string occurs more than once, set replace_all=true. Call read_file first before modifying."
     override val parameters = Schemas.objectSchema(
         mapOf(
-            "path" to Schemas.string("文件路径"),
-            "old_string" to Schemas.string("要被替换的原始文本（必须精确匹配）"),
-            "new_string" to Schemas.string("替换后的新文本，可为空字符串以删除"),
-            "replace_all" to Schemas.boolean("是否替换所有匹配项", false),
+            "path" to Schemas.string("File path"),
+            "old_string" to Schemas.string("Original text to replace (must match exactly)"),
+            "new_string" to Schemas.string("Replacement text; may be an empty string to delete"),
+            "replace_all" to Schemas.boolean("Whether to replace every match", false),
         ),
         required = listOf("path", "old_string", "new_string"),
     )
     override val mutating = true
 
     override fun summarize(arguments: JsonObject): String =
-        "编辑 ${arguments.optionalString("path").orEmpty()}"
+        "Edit ${arguments.optionalString("path").orEmpty()}"
 
     private fun countOccurrences(text: String, needle: String): Int {
         if (needle.isEmpty()) return 0
@@ -141,11 +136,11 @@ class EditFileTool : AgentTool {
         val newString = arguments.stringArg("new_string")
         val replaceAll = arguments.boolArg("replace_all", false)
         val original = runCatching { ctx.vfs.readText(path) }.getOrNull()
-            ?: return ApprovalPreview("编辑文件", "$path\n（无法读取原文件）")
+            ?: return ApprovalPreview("Edit file", "$path\n(Unable to read the original file)")
         val index = original.indexOf(oldString)
         val count = countOccurrences(original, oldString)
         val lines = if (index < 0) {
-            "未找到要替换的文本"
+            "Replacement text not found"
         } else {
             val before = original.substring(0, index)
             val startLine = before.count { it == '\n' }
@@ -164,8 +159,8 @@ class EditFileTool : AgentTool {
             }
         }
         return ApprovalPreview(
-            title = "编辑文件",
-            detail = "$path\n匹配 $count 处" + if (replaceAll) "（全部替换）" else "",
+            title = "Edit file",
+            detail = "$path\nMatches found: $count" + if (replaceAll) " (replace all)" else "",
             diff = lines.take(12_000),
         )
     }
@@ -175,46 +170,42 @@ class EditFileTool : AgentTool {
         val oldString = arguments.stringArg("old_string")
         val newString = arguments.stringArg("new_string")
         val replaceAll = arguments.boolArg("replace_all", false)
-        if (oldString.isEmpty()) return ToolResult("old_string 不能为空", isError = true)
+        val strings = ctx.settings.strings
+        if (oldString.isEmpty()) return ToolResult(strings.editEmptyOld(), isError = true)
         val original = ctx.vfs.readText(path)
         val count = countOccurrences(original, oldString)
         if (count == 0) {
-            return ToolResult(
-                "在 $path 中未找到 old_string。请先用 read_file 查看当前内容，并确保缩进与换行完全一致。",
-                isError = true,
-            )
+            return ToolResult(strings.editNotFound(path), isError = true)
         }
         if (count > 1 && !replaceAll) {
-            return ToolResult(
-                "old_string 在 $path 中出现了 $count 次。请提供更多上下文使其唯一，或设置 replace_all=true。",
-                isError = true,
-            )
+            return ToolResult(strings.editAmbiguous(path, count), isError = true)
         }
         val updated = if (replaceAll) original.replace(oldString, newString)
         else original.replaceFirst(oldString, newString)
         ctx.vfs.writeText(path, updated)
         return ToolResult(
-            "已编辑 $path（替换 ${if (replaceAll) count else 1} 处）",
-            summary = "已编辑 $path",
+            strings.edited(path, if (replaceAll) count else 1),
+            summary = strings.summaryEdited(path),
         )
     }
 }
 
 class ListDirTool : AgentTool {
     override val name = "list_dir"
-    override val description = "列出工作区内某个目录的直接子项（目录与文件）。"
+    override val description = "List direct children (directories and files) of a directory in the workspace."
     override val parameters = Schemas.objectSchema(
-        mapOf("path" to Schemas.string("目录路径，默认为工作区根目录", default = ".")),
+        mapOf("path" to Schemas.string("Directory path, defaults to the workspace root", default = ".")),
     )
 
     override fun summarize(arguments: JsonObject): String =
-        "列出 ${arguments.optionalString("path") ?: "."}"
+        "List ${arguments.optionalString("path") ?: "."}"
 
     override suspend fun execute(arguments: JsonObject, ctx: ToolContext): ToolResult {
         val path = arguments.optionalString("path") ?: "."
+        val strings = ctx.settings.strings
         val entries = ctx.vfs.list(path)
-        if (entries.isEmpty()) return ToolResult("目录 $path 为空。")
-        val out = StringBuilder("目录：$path（${entries.size} 项）\n")
+        if (entries.isEmpty()) return ToolResult(strings.directoryEmpty(path))
+        val out = StringBuilder(strings.directoryHeader(path, entries.size))
         entries.take(400).forEach { entry ->
             if (entry.isDirectory) {
                 out.append("[DIR ] ").append(entry.name).append('/')
@@ -223,7 +214,7 @@ class ListDirTool : AgentTool {
             }
             out.append('\n')
         }
-        if (entries.size > 400) out.append("…（其余 ${entries.size - 400} 项已省略）")
+        if (entries.size > 400) out.append(strings.omittedItems(entries.size - 400))
         return ToolResult(out.toString())
     }
 }
@@ -231,33 +222,34 @@ class ListDirTool : AgentTool {
 class GlobTool : AgentTool {
     override val name = "glob"
     override val description =
-        "按 glob 模式查找文件，例如 \"**/*.kt\"、\"src/**/*.ts\"、\"*.md\"。返回匹配的相对路径。"
+        "Find files by glob pattern, e.g. \"**/*.kt\", \"src/**/*.ts\", \"*.md\". Returns matching relative paths."
     override val parameters = Schemas.objectSchema(
         mapOf(
-            "pattern" to Schemas.string("glob 模式，支持 *、**、?"),
-            "path" to Schemas.string("搜索起始目录", default = "."),
+            "pattern" to Schemas.string("Glob pattern supporting *, **, ?"),
+            "path" to Schemas.string("Directory to start searching from", default = "."),
         ),
         required = listOf("pattern"),
     )
 
     override fun summarize(arguments: JsonObject): String =
-        "查找 ${arguments.optionalString("pattern").orEmpty()}"
+        "Find ${arguments.optionalString("pattern").orEmpty()}"
 
     override suspend fun execute(arguments: JsonObject, ctx: ToolContext): ToolResult {
         val pattern = arguments.stringArg("pattern").trim().removePrefix("./")
         val start = arguments.optionalString("path") ?: "."
+        val strings = ctx.settings.strings
         val regex = globToRegex(pattern)
         val entries = ctx.vfs.walk(start, maxDepth = 20, maxEntries = 20000)
         val matches = entries.filter { entry ->
             if (entry.isDirectory) false
             else regex.matches(entry.relPath) || (!pattern.contains('/') && regex.matches(entry.name))
         }.sortedBy { it.relPath }
-        if (matches.isEmpty()) return ToolResult("没有找到匹配 \"$pattern\" 的文件。")
+        if (matches.isEmpty()) return ToolResult(strings.noFilesMatched(pattern))
         return ToolResult(
             buildString {
-                append("匹配 \"").append(pattern).append("\" 的文件（").append(matches.size).append("）：\n")
+                append(strings.filesMatchedHeader(pattern, matches.size))
                 matches.take(400).forEach { append(it.relPath).append("  (").append(formatBytes(it.size)).append(")\n") }
-                if (matches.size > 400) append("…（其余 ${matches.size - 400} 个已省略）")
+                if (matches.size > 400) append(strings.omittedFiles(matches.size - 400))
             },
         )
     }
@@ -293,20 +285,20 @@ class GlobTool : AgentTool {
 class GrepTool : AgentTool {
     override val name = "grep"
     override val description =
-        "在工作区文件中搜索正则表达式，返回 文件:行号:内容。可配合 include 限定文件类型。"
+        "Search workspace files with a regular expression, returning file:line:content. Use include to narrow by file type."
     override val parameters = Schemas.objectSchema(
         mapOf(
-            "pattern" to Schemas.string("正则表达式"),
-            "path" to Schemas.string("搜索目录", default = "."),
-            "include" to Schemas.string("文件名 glob 过滤，例如 *.kt、*.ts"),
-            "case_sensitive" to Schemas.boolean("是否区分大小写", false),
-            "max_results" to Schemas.integer("最多返回条数", 100),
+            "pattern" to Schemas.string("Regular expression"),
+            "path" to Schemas.string("Directory to search", default = "."),
+            "include" to Schemas.string("Filename glob filter, e.g. *.kt, *.ts"),
+            "case_sensitive" to Schemas.boolean("Whether matching is case sensitive", false),
+            "max_results" to Schemas.integer("Maximum number of results to return", 100),
         ),
         required = listOf("pattern"),
     )
 
     override fun summarize(arguments: JsonObject): String =
-        "搜索 ${arguments.optionalString("pattern").orEmpty()}"
+        "Search ${arguments.optionalString("pattern").orEmpty()}"
 
     override suspend fun execute(arguments: JsonObject, ctx: ToolContext): ToolResult {
         val pattern = arguments.stringArg("pattern")
@@ -314,10 +306,11 @@ class GrepTool : AgentTool {
         val include = arguments.optionalString("include")?.takeIf { it.isNotBlank() }
         val caseSensitive = arguments.boolArg("case_sensitive", false)
         val maxResults = arguments.intArg("max_results", 100).coerceIn(1, 500)
+        val strings = ctx.settings.strings
         val regex = try {
             Regex(pattern, if (caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE))
         } catch (e: Exception) {
-            return ToolResult("无效的正则表达式：${e.message}", isError = true)
+            return ToolResult(strings.invalidRegex(e.message), isError = true)
         }
         val includeRegex = include?.let { GlobTool.globToRegex(it.removePrefix("./")) }
         val files = ctx.vfs.walk(start, maxDepth = 20, maxEntries = 20000)
@@ -341,103 +334,113 @@ class GrepTool : AgentTool {
                 }
             }
         }
-        if (count == 0) return ToolResult("没有找到匹配 \"$pattern\" 的内容。")
+        if (count == 0) return ToolResult(strings.noContentMatched(pattern))
         if (out.length > MAX_TOOL_OUTPUT) {
-            return ToolResult(out.take(MAX_TOOL_OUTPUT).toString() + "\n…（结果过长已截断）")
+            return ToolResult(out.take(MAX_TOOL_OUTPUT).toString() + strings.resultTruncated())
         }
-        return ToolResult("共 $count 处匹配（最多显示 $maxResults）：\n$out")
+        return ToolResult(strings.matchesHeader(count, maxResults) + out)
     }
 }
 
 class DeleteFileTool : AgentTool {
     override val name = "delete_file"
-    override val description = "删除工作区内的文件或目录。删除目录时默认递归删除，请谨慎使用。"
+    override val description = "Delete a file or directory inside the workspace. Directories are deleted recursively by default; use with care."
     override val parameters = Schemas.objectSchema(
         mapOf(
-            "path" to Schemas.string("要删除的路径"),
-            "recursive" to Schemas.boolean("删除目录时是否递归", true),
+            "path" to Schemas.string("Path to delete"),
+            "recursive" to Schemas.boolean("Whether to delete directories recursively", true),
         ),
         required = listOf("path"),
     )
     override val mutating = true
 
     override fun summarize(arguments: JsonObject): String =
-        "删除 ${arguments.optionalString("path").orEmpty()}"
+        "Delete ${arguments.optionalString("path").orEmpty()}"
 
     override suspend fun approvalPreview(arguments: JsonObject, ctx: ToolContext): ApprovalPreview {
         val path = arguments.stringArg("path")
         val recursive = arguments.boolArg("recursive", true)
-        return ApprovalPreview("删除文件", "$path\n" + if (recursive) "将递归删除（不可恢复）" else "仅删除空目录或文件")
+        return ApprovalPreview("Delete file", "$path\n" + if (recursive) "Will be deleted recursively (cannot be undone)" else "Only removes an empty directory or a file")
     }
 
     override suspend fun execute(arguments: JsonObject, ctx: ToolContext): ToolResult {
         val path = arguments.stringArg("path")
         val recursive = arguments.boolArg("recursive", true)
         val deleted = ctx.vfs.delete(path, recursive)
-        return if (deleted) ToolResult("已删除 $path", summary = "已删除 $path")
-        else ToolResult("删除失败：$path", isError = true)
+        val strings = ctx.settings.strings
+        return if (deleted) ToolResult(strings.fileDeleted(path), summary = strings.fileDeleted(path))
+        else ToolResult(strings.deleteFailed(path), isError = true)
     }
 }
 
 class ShellTool : AgentTool {
     override val name = "run_shell"
     override val description =
-        "在工作区目录中执行 Shell 命令。Android 环境命令有限（toybox），可用 ls/cat/grep/find/sed 等。" +
-            "HOME 指向工作区。长时间下载/编译/安装请设置 run_in_background=true，立即返回任务 ID，" +
-            "之后用 job_output 读取输出、job_list 查看状态、job_kill 终止。"
+        "Run a shell command in the workspace directory. The Android environment has limited commands (toybox): " +
+            "ls/cat/grep/find/sed etc. are available. HOME points to the workspace. For long downloads/builds/installs " +
+            "set run_in_background=true to get a job ID immediately, then use job_output to read output, " +
+            "job_list to check status, and job_kill to terminate."
     override val parameters = Schemas.objectSchema(
         mapOf(
-            "command" to Schemas.string("要执行的 Shell 命令"),
-            "run_in_background" to Schemas.boolean("是否放到后台执行（适合 wget/curl 下载、编译、安装）", false),
-            "timeout_ms" to Schemas.integer("前台命令的超时时间（毫秒）；后台任务不受此限制", 120000),
+            "command" to Schemas.string("Shell command to run"),
+            "run_in_background" to Schemas.boolean("Run in the background (suited to wget/curl downloads, builds, installs)", false),
+            "timeout_ms" to Schemas.integer("Timeout for foreground commands in milliseconds; background jobs are not limited by it", 120000),
         ),
         required = listOf("command"),
     )
     override val mutating = true
 
     override fun summarize(arguments: JsonObject): String = buildString {
-        append("执行 ").append(arguments.optionalString("command").orEmpty().take(60))
-        if (arguments.boolArg("run_in_background", false)) append("（后台）")
+        append("Run ").append(arguments.optionalString("command").orEmpty().take(60))
+        if (arguments.boolArg("run_in_background", false)) append(" (background)")
     }
 
     override suspend fun approvalPreview(arguments: JsonObject, ctx: ToolContext): ApprovalPreview {
         val command = arguments.stringArg("command")
         val background = arguments.boolArg("run_in_background", false)
+        val strings = ctx.settings.strings
         return ApprovalPreview(
-            title = if (background) "后台执行 Shell 命令" else "执行 Shell 命令",
-            detail = "后端：${ctx.shell?.backendName ?: "不可用"}\n\n$command",
+            title = if (background) "Run shell command in background" else "Run shell command",
+            detail = "Backend: ${ctx.shell?.let { strings.shellBackendLabel(it.backendName) } ?: strings.backendUnavailable()}\n\n$command",
         )
     }
 
     override suspend fun execute(arguments: JsonObject, ctx: ToolContext): ToolResult {
         val command = arguments.stringArg("command")
+        val strings = ctx.settings.strings
         val shell = ctx.shell
-            ?: return ToolResult("当前工作区不支持 Shell（SAF 目录且无法映射为本地路径）。", isError = true)
+            ?: return ToolResult(strings.shellUnsupported(), isError = true)
         if (arguments.boolArg("run_in_background", false)) {
             val manager = ctx.jobs
-                ?: return ToolResult("后台任务不可用。", isError = true)
+                ?: return ToolResult(strings.jobsUnavailable(), isError = true)
             val job = manager.start(ctx.session.sessionId, command, shell)
             return ToolResult(
                 buildString {
-                    append("已启动后台任务 ").append(job.id).append("（").append(shell.backendName).append("）。\n")
-                    append("命令：").append(command.take(200)).append("\n\n")
-                    append("不要用 sleep 轮询。继续处理其他步骤；")
-                    append("需要结果时调用 job_output（wait=true 才会等待），")
-                    append("用 job_list 查看状态，用 job_kill 终止。任务完成时会在会话内通知。")
+                    append(strings.jobStarted(job.id, shell.backendName))
+                    append(strings.jobCommand(command.take(200)))
+                    append(strings.jobHint())
                 },
-                summary = "后台 ${job.id}",
+                summary = "Background ${job.id}",
             )
         }
         val timeout = arguments.intArg("timeout_ms", 120_000).coerceIn(1_000, 600_000).toLong()
         val result = shell.run(command, timeout)
         val output = result.combined()
-        val clipped = if (output.length > MAX_TOOL_OUTPUT) output.take(MAX_TOOL_OUTPUT) + "\n…（输出已截断）" else output
-        val header = "[${result.backend}] 退出码 ${result.exitCode} · ${result.durationMs}ms" +
-            if (result.timedOut) " · 已超时" else ""
+        val clipped = if (output.length > MAX_TOOL_OUTPUT) {
+            output.take(MAX_TOOL_OUTPUT) + strings.outputTruncated()
+        } else {
+            output
+        }
+        val header = strings.shellHeader(
+            strings.shellBackendLabel(result.backend),
+            result.exitCode,
+            result.durationMs,
+            result.timedOut,
+        )
         return ToolResult(
             "$header\n\n$clipped",
             isError = result.exitCode != 0 || result.timedOut,
-            summary = "${result.backend} · 退出码 ${result.exitCode}",
+            summary = strings.shellSummary(strings.shellBackendLabel(result.backend), result.exitCode),
         )
     }
 }

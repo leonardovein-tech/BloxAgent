@@ -40,9 +40,9 @@ object UpdateChecker {
             response.body?.string().orEmpty()
         }
         val root = AgentJson.parseObjectOrNull(body)
-            ?: throw IllegalStateException("GitHub API 返回无法解析的响应")
+            ?: throw IllegalStateException("GitHub API returned an unparsable response")
         val tag = (root["tag_name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-        if (tag.isBlank()) throw IllegalStateException("GitHub API 缺少版本号")
+        if (tag.isBlank()) throw IllegalStateException("GitHub API response is missing a version tag")
         if (!isNewer(tag, currentVersion)) return null
         return UpdateInfo(
             version = tag.removePrefix("v").removePrefix("V"),

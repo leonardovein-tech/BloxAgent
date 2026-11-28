@@ -2,11 +2,14 @@ package com.muzhou.droidagent.ui.drawer
 
 import com.muzhou.droidagent.agent.workspace.Workspace
 import com.muzhou.droidagent.data.Session
+import com.muzhou.droidagent.data.isDefaultSessionTitle
+import com.muzhou.droidagent.R
 import com.muzhou.droidagent.ui.chat.ChatUiState
 import com.muzhou.droidagent.ui.components.MiuixDropdownMenu
 import com.muzhou.droidagent.ui.components.MiuixMenuItem
 import com.muzhou.droidagent.ui.components.MiuixMenuPlacement
 import com.muzhou.droidagent.ui.theme.DsTheme
+import com.muzhou.droidagent.ui.workspaceDisplayName
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,7 +33,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Delete
@@ -65,7 +66,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,6 +77,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import com.muzhou.droidagent.ui.safeBottomPadding
+import com.muzhou.droidagent.ui.safeTopPadding
 
 private data class WorkspaceGroup(
     val workspace: Workspace,
@@ -135,7 +140,8 @@ fun SessionDrawer(
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .statusBarsPadding(),
+                .safeTopPadding()
+                .safeBottomPadding(),
         ) {
             SearchField(
                 query = query,
@@ -162,7 +168,7 @@ fun SessionDrawer(
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("新会话", fontSize = 13.sp)
+                Text(stringResource(R.string.drawer_new_session), fontSize = 13.sp)
             }
             Spacer(Modifier.size(10.dp))
             WorkspaceSectionHeader(
@@ -187,7 +193,8 @@ fun SessionDrawer(
                 if (groups.isEmpty()) {
                     item("empty") {
                         Text(
-                            text = if (query.isBlank()) "暂无会话" else "无匹配会话",
+                            text = if (query.isBlank()) stringResource(R.string.drawer_no_sessions)
+                            else stringResource(R.string.drawer_no_match),
                             fontSize = 11.sp,
                             color = colors.textTertiary,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -216,7 +223,7 @@ fun SessionDrawer(
                         if (group.sessions.isEmpty()) {
                             item(key = "empty_${group.workspace.id}") {
                                 Text(
-                                    text = "暂无会话",
+                                    text = stringResource(R.string.drawer_no_sessions),
                                     fontSize = 11.sp,
                                     color = colors.textTertiary,
                                     modifier = Modifier.padding(start = 44.dp, top = 4.dp, bottom = 6.dp),
@@ -251,12 +258,13 @@ fun SessionDrawer(
             Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                 DrawerAction(
                     icon = if (colors.dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                    label = if (colors.dark) "浅色模式" else "深色模式",
+                    label = if (colors.dark) stringResource(R.string.drawer_light_mode)
+                    else stringResource(R.string.drawer_dark_mode),
                     onClick = onToggleTheme,
                 )
                 DrawerAction(
                     icon = Icons.Outlined.Settings,
-                    label = "设置",
+                    label = stringResource(R.string.drawer_settings),
                     onClick = {
                         onOpenSettings()
                         onClose()
@@ -270,7 +278,7 @@ fun SessionDrawer(
         var value by remember(target.id) { mutableStateOf(target.title) }
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("重命名会话") },
+            title = { Text(stringResource(R.string.drawer_rename_title)) },
             text = {
                 OutlinedTextField(
                     value = value,
@@ -284,10 +292,10 @@ fun SessionDrawer(
                 TextButton(onClick = {
                     onRenameSession(target.id, value)
                     renameTarget = null
-                }) { Text("保存") }
+                }) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { renameTarget = null }) { Text("取消") }
+                TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }
@@ -295,16 +303,16 @@ fun SessionDrawer(
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("删除会话？") },
-            text = { Text("「${target.title}」及其全部消息将被删除。") },
+            title = { Text(stringResource(R.string.drawer_delete_title)) },
+            text = { Text(stringResource(R.string.drawer_delete_message, target.title)) },
             confirmButton = {
                 TextButton(onClick = {
                     onDeleteSession(target.id)
                     deleteTarget = null
-                }) { Text("删除", color = colors.danger) }
+                }) { Text(stringResource(R.string.action_delete), color = colors.danger) }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("取消") }
+                TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }
@@ -322,7 +330,7 @@ private fun WorkspaceSectionHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "工作区",
+            text = stringResource(R.string.drawer_workspaces),
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             color = colors.textTertiary,
@@ -331,7 +339,7 @@ private fun WorkspaceSectionHeader(
         IconButton(onClick = onManageWorkspaces, modifier = Modifier.size(30.dp)) {
             Icon(
                 Icons.Outlined.CreateNewFolder,
-                contentDescription = "管理工作区",
+                contentDescription = stringResource(R.string.drawer_manage_workspaces),
                 tint = colors.textSecondary,
                 modifier = Modifier.size(17.dp),
             )
@@ -366,12 +374,29 @@ private fun SearchField(
             onValueChange = onQueryChange,
             modifier = Modifier.weight(1f),
             singleLine = true,
-            textStyle = TextStyle(fontSize = 12.5.sp, lineHeight = 13.sp, color = colors.textPrimary),
+            textStyle = TextStyle(
+                fontSize = 12.5.sp,
+                lineHeight = 13.sp,
+                color = colors.textPrimary,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+            ),
             cursorBrush = SolidColor(colors.brand),
             decorationBox = { inner ->
-                Box {
+                Box(
+                    Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
                     if (query.isEmpty()) {
-                        Text("搜索会话或内容", fontSize = 12.5.sp, lineHeight = 13.sp, color = colors.textTertiary)
+                        Text(
+                            stringResource(R.string.drawer_search_hint),
+                            fontSize = 12.5.sp,
+                            lineHeight = 13.sp,
+                            color = colors.textTertiary,
+                            maxLines = 1,
+                            style = TextStyle(
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            ),
+                        )
                     }
                     inner()
                 }
@@ -408,7 +433,7 @@ private fun WorkspaceRow(
         )
         Spacer(Modifier.width(7.dp))
         Text(
-            text = workspace.name,
+            text = workspaceDisplayName(workspace),
             fontSize = 12.5.sp,
             fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
             color = if (active) colors.textPrimary else colors.textSecondary,
@@ -419,14 +444,15 @@ private fun WorkspaceRow(
         IconButton(onClick = onNewSession, modifier = Modifier.size(24.dp)) {
             Icon(
                 Icons.Outlined.Add,
-                contentDescription = "在该工作区新建会话",
+                contentDescription = stringResource(R.string.drawer_new_in_workspace),
                 tint = colors.textTertiary,
                 modifier = Modifier.size(14.dp),
             )
         }
         Icon(
             if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-            contentDescription = if (expanded) "收起" else "展开",
+            contentDescription = if (expanded) stringResource(R.string.chat_collapse)
+            else stringResource(R.string.chat_expand),
             tint = colors.textTertiary,
             modifier = Modifier
                 .padding(start = 2.dp)
@@ -446,6 +472,7 @@ private fun SessionRow(
 ) {
     val colors = DsTheme.colors
     var menu by remember { mutableStateOf(false) }
+    val defaultTitle = stringResource(R.string.vm_new_chat)
     Box {
         Row(
             modifier = Modifier
@@ -456,13 +483,14 @@ private fun SessionRow(
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = { menu = true },
-                    onLongClickLabel = "会话操作",
+                    onLongClickLabel = stringResource(R.string.drawer_session_actions),
                 )
                 .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = session.title,
+                text = if (isDefaultSessionTitle(session.title, defaultTitle)) defaultTitle
+                else session.title,
                 fontSize = 12.5.sp,
                 color = if (selected) colors.textPrimary else colors.textSecondary,
                 maxLines = 1,
@@ -478,7 +506,7 @@ private fun SessionRow(
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(24.dp)) {
                     Icon(
                         Icons.Outlined.MoreHoriz,
-                        contentDescription = "会话操作",
+                        contentDescription = stringResource(R.string.drawer_session_actions),
                         tint = colors.textTertiary,
                         modifier = Modifier.size(15.dp),
                     )
@@ -492,7 +520,7 @@ private fun SessionRow(
             gap = 4.dp,
         ) {
             MiuixMenuItem(
-                text = "重命名",
+                text = stringResource(R.string.drawer_rename),
                 icon = Icons.Outlined.Edit,
                 onClick = {
                     menu = false
@@ -500,7 +528,7 @@ private fun SessionRow(
                 },
             )
             MiuixMenuItem(
-                text = "删除",
+                text = stringResource(R.string.action_delete),
                 icon = Icons.Outlined.Delete,
                 danger = true,
                 onClick = {
@@ -533,12 +561,13 @@ private fun DrawerAction(
     }
 }
 
+@Composable
 private fun relativeTime(timestamp: Long): String {
     if (timestamp <= 0) return ""
     val now = System.currentTimeMillis()
     val diff = now - timestamp
-    if (diff in 0..60_000) return "刚刚"
-    if (diff in 0..3_600_000) return "${diff / 60_000} 分钟前"
+    if (diff in 0..60_000) return stringResource(R.string.drawer_just_now)
+    if (diff in 0..3_600_000) return stringResource(R.string.drawer_minutes_ago, (diff / 60_000).toInt())
     val current = Calendar.getInstance()
     val then = Calendar.getInstance().apply { timeInMillis = timestamp }
     val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
@@ -552,7 +581,7 @@ private fun relativeTime(timestamp: Long): String {
     if (yesterday.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
         yesterday.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
     ) {
-        return "昨天"
+        return stringResource(R.string.drawer_yesterday)
     }
     return SimpleDateFormat("MM-dd", Locale.getDefault()).format(Date(timestamp))
 }

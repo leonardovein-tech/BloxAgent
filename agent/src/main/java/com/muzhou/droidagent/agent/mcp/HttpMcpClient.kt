@@ -7,7 +7,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -43,7 +42,7 @@ class HttpMcpClient(
     suspend fun connect() = mutex.withLock {
         if (connected) return@withLock
         if (!config.url.startsWith("http://") && !config.url.startsWith("https://")) {
-            throw McpException("MCP 地址必须是 http(s) URL")
+            throw McpException("MCP URL must be an http(s) URL")
         }
         val params = buildJsonObject {
             put("protocolVersion", LATEST_PROTOCOL)
@@ -91,7 +90,7 @@ class HttpMcpClient(
                     put("arguments", arguments)
                 },
             )
-        } ?: throw McpException("MCP 工具调用未返回结果")
+        } ?: throw McpException("MCP tool call returned no result")
         return runCatching {
             AgentJson.json.decodeFromString(McpToolResult.serializer(), result.toString())
         }.getOrElse {
@@ -161,20 +160,20 @@ class HttpMcpClient(
         val response: Response = try {
             http.newCall(requestBuilder.build()).execute()
         } catch (e: Exception) {
-            throw McpException("无法连接 MCP 服务器：${e.message}")
+            throw McpException("Unable to connect to MCP server: ${e.message}")
         }
         response.use { resp ->
             resp.header("Mcp-Session-Id")?.let { sessionId = it }
             if (!resp.isSuccessful) {
                 val body = runCatching { resp.body?.string() }.getOrNull().orEmpty()
-                throw McpException("MCP 请求失败 HTTP ${resp.code}：${truncateTail(body, 400)}")
+                throw McpException("MCP request failed HTTP ${resp.code}: ${truncateTail(body, 400)}")
             }
             if (isNotification || resp.code == 202 || resp.code == 204) return@withContext null
             val contentType = resp.header("Content-Type").orEmpty().lowercase()
-            val body = resp.body ?: throw McpException("MCP 响应为空")
+            val body = resp.body ?: throw McpException("MCP response is empty")
             if (contentType.contains("text/event-stream")) {
                 val result = readSseForId(body.source(), id)
-                result ?: throw McpException("MCP SSE 响应中未找到匹配的 id")
+                result ?: throw McpException("No matching id found in MCP SSE response")
             } else {
                 parseRpcResult(body.string())
             }
@@ -208,7 +207,7 @@ class HttpMcpClient(
 
     private fun parseRpcResult(text: String): JsonObject {
         val obj = AgentJson.parseObjectOrNull(text)
-            ?: throw McpException("MCP 返回了无法解析的响应：${truncateTail(text, 300)}")
+            ?: throw McpException("MCP returned an unparseable response: ${truncateTail(text, 300)}")
         return unwrapRpc(obj) ?: JsonObject(emptyMap())
     }
 
@@ -216,7 +215,7 @@ class HttpMcpClient(
         (obj["error"] as? JsonObject)?.let { error ->
             val message = (error["message"] as? JsonPrimitive)?.contentOrNull
                 ?: error.toString()
-            throw McpException("MCP 错误：$message")
+            throw McpException("MCP error: $message")
         }
         return when (val result = obj["result"]) {
             null -> null

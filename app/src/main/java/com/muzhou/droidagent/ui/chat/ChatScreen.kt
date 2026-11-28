@@ -1,14 +1,16 @@
 package com.muzhou.droidagent.ui.chat
 
-import com.muzhou.droidagent.agent.AgentEvent
 import com.muzhou.droidagent.agent.AgentMode
 import com.muzhou.droidagent.agent.ReasoningEffort
 import com.muzhou.droidagent.agent.llm.Usage
+import com.muzhou.droidagent.R
+import com.muzhou.droidagent.data.isDefaultSessionTitle
 import com.muzhou.droidagent.ui.components.MiuixDropdownMenu
 import com.muzhou.droidagent.ui.components.MiuixMenuItem
 import com.muzhou.droidagent.ui.components.MiuixMenuPlacement
 import com.muzhou.droidagent.ui.markdown.MarkdownText
 import com.muzhou.droidagent.ui.theme.DsTheme
+import com.muzhou.droidagent.ui.workspaceDisplayName
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,10 +38,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -90,6 +90,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +99,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.muzhou.droidagent.ui.safeBottomPadding
+import com.muzhou.droidagent.ui.safeTopPadding
 
 @Composable
 fun ChatScreen(
@@ -238,7 +241,7 @@ fun ChatScreen(
                 uris.forEach { uri ->
                     runCatching {
                         val resolver = context.contentResolver
-                        var name = "附件"
+                        var name = context.getString(R.string.chat_attachment_name)
                         var size = -1L
                         resolver.query(uri, null, null, null, null)?.use { cursor ->
                             if (cursor.moveToFirst()) {
@@ -255,12 +258,18 @@ fun ChatScreen(
                             Regex(".*\\.(md|txt|kt|java|py|js|ts|tsx|jsx|json|xml|yaml|yml|html|css|gradle|kts|toml|sh|rs|go|c|cpp|h)$", RegexOption.IGNORE_CASE),
                         )
                         if (!isImage && !isText) {
-                            rejected.add("$name（不支持的类型）")
+                            rejected.add(context.getString(R.string.chat_attachment_unsupported, name))
                             return@runCatching
                         }
                         val limit = if (isImage) 4 * 1024 * 1024 else 512 * 1024
                         if (size > limit) {
-                            rejected.add("$name（超过 ${Formatter.formatShortFileSize(context, limit.toLong())}）")
+                            rejected.add(
+                                context.getString(
+                                    R.string.chat_attachment_too_large,
+                                    name,
+                                    Formatter.formatShortFileSize(context, limit.toLong()),
+                                ),
+                            )
                             return@runCatching
                         }
                         val stream = resolver.openInputStream(uri) ?: return@runCatching
@@ -275,15 +284,20 @@ fun ChatScreen(
                             buffer.copyOf(total)
                         }
                         if (bytes.size > limit) {
-                            rejected.add("$name（文件过大）")
+                            rejected.add(context.getString(R.string.chat_attachment_file_too_large, name))
                             return@runCatching
                         }
                         result.add(AttachmentInput(name, mime, bytes, isImage))
-                    }.onFailure { rejected.add("读取附件失败") }
+                    }.onFailure { rejected.add(context.getString(R.string.chat_attachment_read_failed)) }
                 }
             }
             attachments = attachments + result
-            if (rejected.isNotEmpty()) attachmentNotice = "已跳过：" + rejected.joinToString("、").take(300)
+            if (rejected.isNotEmpty()) {
+                attachmentNotice = context.getString(
+                    R.string.chat_attachment_skipped,
+                    rejected.joinToString(context.getString(R.string.chat_list_separator)).take(300),
+                )
+            }
         }
     }
 
@@ -298,6 +312,8 @@ fun ChatScreen(
         return
     }
 
+    val defaultTitle = stringResource(R.string.vm_new_chat)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -306,8 +322,11 @@ fun ChatScreen(
     ) {
         Column(Modifier.fillMaxSize()) {
             ChatTopBar(
-                title = state.session?.title ?: "DroidAgent",
-                workspaceName = state.workspace?.name ?: "默认工作区",
+                title = state.session?.title
+                    ?.takeUnless { isDefaultSessionTitle(it, defaultTitle) }
+                    ?: defaultTitle,
+                workspaceName = state.workspace?.let { workspaceDisplayName(it) }
+                    ?: stringResource(R.string.chat_default_workspace),
                 compact = LocalConfiguration.current.screenWidthDp < 600,
                 onOpenDrawer = onOpenDrawer,
                 onNewSession = onNewSession,
@@ -316,10 +335,10 @@ fun ChatScreen(
             )
             Box(Modifier.weight(1f)) {
                 if (state.items.isEmpty() && state.error == null) {
-                    val greeting = remember(state.session?.id) { NEW_CHAT_GREETINGS.random() }
+                    val greetingRes = remember(state.session?.id) { NEW_CHAT_GREETINGS.random() }
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = greeting,
+                            text = stringResource(greetingRes),
                             fontSize = 18.sp,
                             color = colors.textSecondary,
                         )
@@ -351,7 +370,9 @@ fun ChatScreen(
                                     onCopy = { text ->
                                         clipboard.setText(AnnotatedString(text))
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("已复制")
+                                            snackbarHostState.showSnackbar(
+                                                context.getString(R.string.chat_copied),
+                                            )
                                         }
                                     },
                                 )
@@ -396,7 +417,7 @@ fun ChatScreen(
                 onAgentModeChange = onAgentModeChange,
                 stats = sessionStats,
                 onOpenStats = { showSessionStats = true },
-                modifier = Modifier.navigationBarsPadding(),
+                modifier = Modifier.safeBottomPadding(),
             )
         }
         SnackbarHost(
@@ -435,7 +456,7 @@ private fun ChatTopBar(
         Modifier
             .fillMaxWidth()
             .background(colors.background)
-            .statusBarsPadding(),
+            .safeTopPadding(),
     ) {
         Row(
             modifier = Modifier
@@ -444,7 +465,7 @@ private fun ChatTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onOpenDrawer) {
-                Icon(Icons.Outlined.Menu, contentDescription = "会话列表", tint = colors.textPrimary)
+                Icon(Icons.Outlined.Menu, contentDescription = stringResource(R.string.chat_sessions), tint = colors.textPrimary)
             }
             Column(
                 modifier = Modifier
@@ -471,11 +492,11 @@ private fun ChatTopBar(
             }
             if (compact) {
                 IconButton(onClick = onNewSession) {
-                    Icon(Icons.Outlined.Add, contentDescription = "新会话", tint = colors.textSecondary)
+                    Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.chat_new_session), tint = colors.textSecondary)
                 }
                 Box {
                     IconButton(onClick = { overflow = true }) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "更多", tint = colors.textSecondary)
+                        Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.chat_more), tint = colors.textSecondary)
                     }
                     MiuixDropdownMenu(
                         expanded = overflow,
@@ -484,7 +505,7 @@ private fun ChatTopBar(
                         gap = 4.dp,
                     ) {
                         MiuixMenuItem(
-                            text = "文件",
+                            text = stringResource(R.string.chat_files),
                             icon = Icons.Outlined.FolderOpen,
                             onClick = {
                                 overflow = false
@@ -492,7 +513,7 @@ private fun ChatTopBar(
                             },
                         )
                         MiuixMenuItem(
-                            text = "终端",
+                            text = stringResource(R.string.chat_terminal),
                             icon = Icons.Outlined.Terminal,
                             onClick = {
                                 overflow = false
@@ -503,10 +524,10 @@ private fun ChatTopBar(
                 }
             } else {
                 IconButton(onClick = onOpenFiles) {
-                    Icon(Icons.Outlined.FolderOpen, contentDescription = "文件", tint = colors.textSecondary)
+                    Icon(Icons.Outlined.FolderOpen, contentDescription = stringResource(R.string.chat_files), tint = colors.textSecondary)
                 }
                 IconButton(onClick = onOpenTerminal) {
-                    Icon(Icons.Outlined.Terminal, contentDescription = "终端", tint = colors.textSecondary)
+                    Icon(Icons.Outlined.Terminal, contentDescription = stringResource(R.string.chat_terminal), tint = colors.textSecondary)
                 }
             }
         }
@@ -541,7 +562,8 @@ private fun UserMessage(item: ChatItem.User) {
                         if (item.imageCount > 0) {
                             AttachmentBadge(
                                 icon = Icons.Outlined.Image,
-                                text = if (item.imageCount == 1) "图片" else "图片 ×${item.imageCount}",
+                                text = if (item.imageCount == 1) stringResource(R.string.chat_image)
+                                else stringResource(R.string.chat_image_count, item.imageCount),
                             )
                         }
                         item.attachments.forEach { name ->
@@ -608,7 +630,7 @@ private fun AssistantMessage(
                     color = colors.textTertiary,
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("处理中…", fontSize = 13.sp, color = colors.textTertiary)
+                Text(stringResource(R.string.chat_working), fontSize = 13.sp, color = colors.textTertiary)
             }
         }
         if (item.toolCalls.isNotEmpty()) {
@@ -628,10 +650,10 @@ private fun AssistantMessage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (item.text.isNotBlank()) {
-                    MessageAction(Icons.Outlined.ContentCopy, "复制") { onCopy(item.text) }
+                    MessageAction(Icons.Outlined.ContentCopy, stringResource(R.string.chat_copy)) { onCopy(item.text) }
                 }
                 if (isLast) {
-                    MessageAction(Icons.Outlined.Refresh, "重新生成", onRegenerate)
+                    MessageAction(Icons.Outlined.Refresh, stringResource(R.string.chat_regenerate), onRegenerate)
                 }
                 if (shownUsage != null || shownElapsedMs > 0) {
                     Spacer(Modifier.width(4.dp))
@@ -685,7 +707,9 @@ private fun UsageIndicator(
         Spacer(Modifier.width(3.dp))
         Text(
             text = buildString {
-                if (usage != null) append("用量 ").append(formatTokensShort(usage.effectiveTotal)).append(" tok")
+                if (usage != null) {
+                    append(stringResource(R.string.chat_usage_indicator, formatTokensShort(usage.effectiveTotal)))
+                }
                 if (elapsedMs > 0) {
                     if (isNotEmpty()) append(" · ")
                     append(formatSecondsShort(elapsedMs))
@@ -736,7 +760,8 @@ private fun ReasoningBlock(
             )
             Spacer(Modifier.width(7.dp))
             Text(
-                text = if (expanded) "思考过程" else "思考",
+                text = if (expanded) stringResource(R.string.chat_thinking_process)
+                else stringResource(R.string.chat_thinking),
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 color = colors.textTertiary,
@@ -834,7 +859,7 @@ private fun TodoPanel(todos: List<com.muzhou.droidagent.agent.TodoItem>) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "任务清单",
+                    text = stringResource(R.string.chat_todo_title),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary,
@@ -946,14 +971,14 @@ private fun mergeUsage(first: Usage?, second: Usage?): Usage? {
 }
 
 private val NEW_CHAT_GREETINGS = listOf(
-    "今天想做什么？",
-    "从一个任务开始。",
-    "需要我帮你处理什么？",
-    "代码、文件，还是别的事？",
-    "直接描述你的任务。",
-    "准备好开始了。",
-    "写下任务，我来处理。",
-    "今天从哪里开始？",
+    R.string.greeting_1,
+    R.string.greeting_2,
+    R.string.greeting_3,
+    R.string.greeting_4,
+    R.string.greeting_5,
+    R.string.greeting_6,
+    R.string.greeting_7,
+    R.string.greeting_8,
 )
 
 private suspend fun LazyListState.scrollToBottom() {
@@ -1000,7 +1025,7 @@ private fun ScrollToBottomButton(
         ) {
             Icon(
                 Icons.Outlined.KeyboardArrowDown,
-                contentDescription = "回到底部",
+                contentDescription = stringResource(R.string.chat_scroll_bottom),
                 tint = colors.textSecondary,
                 modifier = Modifier.size(22.dp),
             )

@@ -28,7 +28,7 @@ data class ShellResult(
             if (isNotEmpty()) append("\n\n")
             append("[stderr]\n").append(stderr.trimEnd())
         }
-        if (isEmpty()) append("(命令执行成功，无输出)")
+        if (isEmpty()) append("(command succeeded with no output)")
     }
 }
 
@@ -44,12 +44,12 @@ class LocalShellExecutor(
 ) : ShellExecutor {
     override val available: Boolean
         get() = root.isDirectory && root.exists()
-    override val backendName: String = "内置 Shell"
+    override val backendName: String = "Built-in Shell"
 
     override suspend fun run(command: String, timeoutMs: Long): ShellResult = withContext(Dispatchers.IO) {
         val started = System.currentTimeMillis()
         if (!available) {
-            return@withContext ShellResult(1, "", "工作区不可访问：${root.absolutePath}", backend = backendName)
+            return@withContext ShellResult(1, "", "Workspace is not accessible: ${root.absolutePath}", backend = backendName)
         }
         val maxCapture = 400_000
         val pidFile = File(tempDir ?: root, ".droidagent_pid_${UUID.randomUUID().toString().take(8)}")
@@ -72,7 +72,7 @@ class LocalShellExecutor(
                 .start()
         } catch (e: Exception) {
             runCatching { pidFile.delete() }
-            return@withContext ShellResult(1, "", "无法启动 Shell：${e.message}", backend = backendName)
+            return@withContext ShellResult(1, "", "Failed to start shell: ${e.message}", backend = backendName)
         }
         val pidFromFile = runCatching {
             repeat(30) {
@@ -133,7 +133,7 @@ class LocalShellExecutor(
         ShellResult(
             exitCode = if (timedOut) -1 else runCatching { process.exitValue() }.getOrDefault(-1),
             stdout = stdout.toString(),
-            stderr = stderr.toString() + if (timedOut) "\n命令执行超时，已终止进程树。" else "",
+            stderr = stderr.toString() + if (timedOut) "\nCommand timed out; the process tree was terminated." else "",
             timedOut = timedOut,
             backend = backendName,
             durationMs = System.currentTimeMillis() - started,
@@ -189,7 +189,7 @@ class TermuxShellExecutor(
     override suspend fun run(command: String, timeoutMs: Long): ShellResult = withContext(Dispatchers.IO) {
         val started = System.currentTimeMillis()
         if (!available) {
-            return@withContext ShellResult(1, "", "Termux 不可用（未安装或未授予 RUN_COMMAND 权限）", backend = backendName)
+            return@withContext ShellResult(1, "", "Termux unavailable (not installed or RUN_COMMAND not granted)", backend = backendName)
         }
         val token = UUID.randomUUID().toString().take(8)
         val marker = "__DROIDAGENT_EXIT_${token}__"
@@ -217,11 +217,11 @@ class TermuxShellExecutor(
                 1,
                 "",
                 buildString {
-                    append("无法启动 Termux 命令服务：")
-                    append(error?.javaClass?.simpleName ?: "未知错误")
-                    error?.message?.takeIf { it.isNotBlank() }?.let { append("（").append(it).append("）") }
-                    append("\n请确认 Termux 已开启 allow-external-apps=true 并重启，")
-                    append("且 DroidAgent 已获得 RUN_COMMAND 权限。")
+                    append("Failed to start the Termux command service: ")
+                    append(error?.javaClass?.simpleName ?: "unknown error")
+                    error?.message?.takeIf { it.isNotBlank() }?.let { append(" (").append(it).append(")") }
+                    append("\nMake sure Termux has allow-external-apps=true enabled and has been restarted,")
+                    append(" and that DroidAgent has been granted the RUN_COMMAND permission.")
                 },
                 backend = backendName,
             )
@@ -241,10 +241,10 @@ class TermuxShellExecutor(
                     return@withContext ShellResult(
                         1,
                         "",
-                        "Termux 未开始执行命令。请确认：\n" +
-                            "1. Termux 的 allow-external-apps=true 已开启并重启 Termux；\n" +
-                            "2. 在 Termux 执行 termux-setup-storage 并授予存储权限；\n" +
-                            "3. DroidAgent 已授予 RUN_COMMAND 权限。",
+                        "Termux did not start the command. Please check:\n" +
+                            "1. allow-external-apps=true is enabled in Termux and Termux has been restarted;\n" +
+                            "2. termux-setup-storage has been run in Termux and storage permission granted;\n" +
+                            "3. DroidAgent has been granted the RUN_COMMAND permission.",
                         backend = backendName,
                     )
                 }
@@ -267,8 +267,8 @@ class TermuxShellExecutor(
             exitCode = exit ?: -1,
             stdout = cleaned,
             stderr = if (timedOut) {
-                if (sawLog) "Termux 命令执行超时（后台任务可能仍在运行）"
-                else "Termux 未开始执行命令，请检查 allow-external-apps 与存储权限。"
+                if (sawLog) "Termux command timed out (the background task may still be running)"
+                else "Termux did not start the command. Check allow-external-apps and storage permission."
             } else {
                 ""
             },

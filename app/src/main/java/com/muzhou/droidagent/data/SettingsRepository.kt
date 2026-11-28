@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,8 +48,10 @@ data class AppSettings(
     val termuxEnabled: Boolean = false,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val extraHeaders: Map<String, String> = emptyMap(),
+    val disabledTools: Set<String> = emptySet(),
+    val toolHintDismissed: Boolean = false,
 ) {
-    fun toAgentSettings(): AgentSettings = AgentSettings(
+    fun toAgentSettings(context: Context): AgentSettings = AgentSettings(
         baseUrl = baseUrl,
         apiKey = apiKey,
         model = model,
@@ -63,6 +66,7 @@ data class AppSettings(
         tavilyApiKey = tavilyApiKey,
         termuxEnabled = termuxEnabled,
         extraHeaders = extraHeaders,
+        strings = AndroidAgentStrings(context),
     )
 }
 
@@ -88,6 +92,8 @@ class SettingsRepository(
         val termux = booleanPreferencesKey("termux_enabled")
         val theme = stringPreferencesKey("theme")
         val extraHeaders = stringPreferencesKey("extra_headers")
+        val disabledTools = stringSetPreferencesKey("disabled_tools")
+        val toolHintDismissed = booleanPreferencesKey("tool_hint_dismissed")
         val lastWorkspaceId = stringPreferencesKey("last_workspace_id")
     }
 
@@ -116,6 +122,8 @@ class SettingsRepository(
                 ThemeMode.valueOf(prefs[Keys.theme] ?: ThemeMode.SYSTEM.name)
             }.getOrDefault(ThemeMode.SYSTEM),
             extraHeaders = decodeHeaders(SecretCrypto.decrypt(prefs[Keys.extraHeaders].orEmpty())),
+            disabledTools = prefs[Keys.disabledTools] ?: emptySet(),
+            toolHintDismissed = prefs[Keys.toolHintDismissed] ?: false,
         )
     }.stateIn(scope, SharingStarted.Eagerly, AppSettings())
 
@@ -136,6 +144,8 @@ class SettingsRepository(
             prefs[Keys.termux] = settings.termuxEnabled
             prefs[Keys.theme] = settings.theme.name
             storeSecret(prefs, Keys.extraHeaders, encodeHeaders(settings.extraHeaders))
+            prefs[Keys.disabledTools] = settings.disabledTools
+            prefs[Keys.toolHintDismissed] = settings.toolHintDismissed
         }
     }
 

@@ -1,5 +1,6 @@
 package com.muzhou.droidagent.agent.mcp
 
+import com.muzhou.droidagent.agent.AgentStrings
 import com.muzhou.droidagent.agent.tool.AgentTool
 import com.muzhou.droidagent.agent.tool.ToolContext
 import com.muzhou.droidagent.agent.tool.ToolResult
@@ -10,8 +11,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import java.util.Locale
 
 class McpManager(
     private val httpFactory: () -> okhttp3.OkHttpClient = { HttpMcpClient.defaultHttp() },
@@ -39,7 +38,7 @@ class McpManager(
                 updateState(config.id) { it.copy(connected = true, tools = tools, error = null) }
             } catch (e: Exception) {
                 updateState(config.id) {
-                    it.copy(connected = false, tools = emptyList(), error = e.message ?: "连接失败")
+                    it.copy(connected = false, tools = emptyList(), error = e.message ?: "connection failed")
                 }
             }
         }
@@ -51,38 +50,58 @@ class McpManager(
         _states.value = emptyList()
     }
 
-    fun tools(): List<AgentTool> = _states.value
-        .filter { it.connected }
-        .flatMap { state -> state.tools.map { McpToolProxy(this, state.config, it) } }
+    fun tools(): List<AgentTool> {
+        val used = HashSet<String>()
+        val result = ArrayList<AgentTool>()
+        _states.value.filter { it.connected }.forEach { state ->
+            state.tools.forEach { remote ->
+                val base = McpToolProxy.buildToolName(remote.name)
+                var name = base
+                var suffix = 2
+                while (!used.add(name)) {
+                    val tail = "_$suffix"
+                    name = base.take(64 - tail.length) + tail
+                    suffix++
+                }
+                result.add(McpToolProxy(this, state.config, remote, name))
+            }
+        }
+        return result
+    }
 
     fun summary(): List<String> = _states.value.map { state ->
         val suffix = when {
-            state.connected -> "已连接，${state.tools.size} 个工具"
-            state.error != null -> "连接失败：${state.error}"
-            else -> "未连接"
+            state.connected -> "connected, ${state.tools.size} tools"
+            state.error != null -> "connection failed: ${state.error}"
+            else -> "not connected"
         }
         "- ${state.config.name}: $suffix"
     }
 
-    suspend fun callTool(serverId: String, toolName: String, arguments: JsonObject): ToolResult {
+    suspend fun callTool(
+        serverId: String,
+        toolName: String,
+        arguments: JsonObject,
+        strings: AgentStrings = AgentStrings.Chinese,
+    ): ToolResult {
         val state = _states.value.firstOrNull { it.config.id == serverId }
-            ?: return ToolResult("MCP 服务器不存在或已禁用。", isError = true)
+            ?: return ToolResult(strings.mcpNotReady(), isError = true)
         val client = mutex.withLock {
             clients[serverId] ?: return@withLock null
-        } ?: return ToolResult("MCP 服务器未连接：${state.config.name}", isError = true)
+        } ?: return ToolResult("MCP server not connected: ${state.config.name}", isError = true)
         return try {
             val result = client.callTool(toolName, arguments)
             val text = buildString {
                 result.content.forEach { part ->
                     when (part.type) {
                         "text" -> append(part.text.orEmpty())
-                        "image" -> append("[图片 ${part.mimeType ?: "image"}，base64 ${part.data?.length ?: 0} 字符]")
+                        "image" -> append("[image ${part.mimeType ?: "image"}, base64 ${part.data?.length ?: 0} chars]")
                         "resource" -> {
                             val resource = part.resource
                             if (resource?.text != null) append(resource.text)
-                            else append("[资源 ${resource?.uri ?: part.uri ?: ""}]")
+                            else append("[resource ${resource?.uri ?: part.uri ?: ""}]")
                         }
-                        "resource_link" -> append("[资源链接 ${part.uri.orEmpty()}]")
+                        "resource_link" -> append("[resource link ${part.uri.orEmpty()}]")
                         else -> append(part.text ?: part.data ?: "")
                     }
                     append('\n')
@@ -90,12 +109,16 @@ class McpManager(
                 result.structuredContent?.takeIf { it.isNotEmpty() }?.let { append(it.toString()) }
             }.trim()
             ToolResult(
-                content = text.ifEmpty { "（MCP 工具执行成功，无文本输出）" },
+                content = text.ifEmpty { "(MCP tool succeeded with no text output)" },
                 isError = result.isError == true,
                 summary = "MCP · ${state.config.name}",
             )
         } catch (e: Exception) {
-            ToolResult("MCP 工具调用失败：${e.message}", isError = true, summary = "MCP 调用失败")
+            ToolResult(
+                strings.mcpCallFailed(e.message),
+                isError = true,
+                summary = strings.mcpCallFailedSummary(),
+            )
         }
     }
 
@@ -108,8 +131,8 @@ class McpToolProxy(
     private val manager: McpManager,
     private val server: McpServerConfig,
     private val remote: McpToolInfo,
+    override val name: String,
 ) : AgentTool {
-    override val name: String = buildToolName(server.name, remote.name)
     override val description: String
         get() = "[MCP: ${server.name}] " + (remote.description ?: remote.name)
     override val parameters: JsonObject
@@ -120,20 +143,30 @@ class McpToolProxy(
     override fun summarize(arguments: JsonObject): String = "MCP ${server.name} · ${remote.name}"
 
     override suspend fun execute(arguments: JsonObject, ctx: ToolContext): ToolResult =
-        manager.callTool(server.id, remote.name, arguments)
+        manager.callTool(server.id, remote.name, arguments, ctx.settings.strings)
 
     companion object {
-        fun buildToolName(serverName: String, toolName: String): String {
-            val sanitized = sanitize("mcp__${serverName}__$toolName")
-            if (sanitized.length <= 64) return sanitized
-            val hash = Integer.toHexString(sanitized.hashCode())
-            return sanitized.take(55) + "_" + hash
+        /**
+         * 调用名只取决于 MCP 工具自身名称，与服务器配置名无关。
+         * 只保留 ASCII 字母、数字、`_`、`-`，前缀 `mcp_` 避免与内置工具冲突。
+         */
+        fun buildToolName(toolName: String): String {
+            val base = "mcp_" + sanitize(toolName)
+            if (base.length <= 64) return base
+            val hash = Integer.toHexString(toolName.hashCode())
+            return base.take(55) + "_" + hash
         }
 
         private fun sanitize(value: String): String =
             value.map { ch ->
-                if (ch.isLetterOrDigit() || ch == '_' || ch == '-') ch
-                else '_'
-            }.joinToString("").lowercase(Locale.US)
+                when {
+                    ch in 'a'..'z' || ch in 'A'..'Z' -> ch.lowercaseChar()
+                    ch in '0'..'9' || ch == '_' || ch == '-' -> ch
+                    else -> '_'
+                }
+            }.joinToString("")
+                .replace(Regex("_+"), "_")
+                .trim('_')
+                .ifEmpty { "tool" }
     }
 }

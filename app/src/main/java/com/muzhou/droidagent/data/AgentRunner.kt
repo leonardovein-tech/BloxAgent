@@ -2,8 +2,10 @@ package com.muzhou.droidagent.data
 
 import com.muzhou.droidagent.agent.AgentEvent
 import com.muzhou.droidagent.agent.AgentLoop
+import com.muzhou.droidagent.agent.AgentMode
 import com.muzhou.droidagent.agent.AgentSessionContext
 import com.muzhou.droidagent.agent.CommittedMessage
+import com.muzhou.droidagent.agent.PermissionMode
 import com.muzhou.droidagent.agent.PromptBuilder
 import com.muzhou.droidagent.agent.TokenEstimator
 import com.muzhou.droidagent.agent.WorkspaceInfo
@@ -11,7 +13,6 @@ import com.muzhou.droidagent.agent.llm.ChatMessage
 import com.muzhou.droidagent.agent.llm.OpenAiClient
 import com.muzhou.droidagent.agent.mcp.McpManager
 import com.muzhou.droidagent.agent.shell.ShellProvider
-import com.muzhou.droidagent.agent.tool.AgentTool
 import com.muzhou.droidagent.agent.tool.ApprovalDecision
 import com.muzhou.droidagent.agent.tool.ApprovalHandler
 import com.muzhou.droidagent.agent.tool.DeleteFileTool
@@ -28,6 +29,7 @@ import com.muzhou.droidagent.agent.tool.SubAgentRequest
 import com.muzhou.droidagent.agent.tool.TaskTool
 import com.muzhou.droidagent.agent.tool.TodoWriteTool
 import com.muzhou.droidagent.agent.tool.ToolContext
+import com.muzhou.droidagent.agent.tool.ToolPolicy
 import com.muzhou.droidagent.agent.tool.ToolRegistry
 import com.muzhou.droidagent.agent.tool.WebFetchTool
 import com.muzhou.droidagent.agent.tool.WebSearchTool
@@ -91,7 +93,7 @@ class AgentRunner(
             approval = ApprovalHandler { ApprovalDecision.ALLOW_ONCE },
             events = {},
         )
-        val agentSettings = settings.toAgentSettings()
+        val agentSettings = settings.toAgentSettings(context)
         val system = PromptBuilder.build(
             settings = agentSettings,
             workspace = prepared.info,
@@ -124,41 +126,42 @@ class AgentRunner(
         approval: ApprovalHandler,
         events: (AgentEvent) -> Unit,
     ): Prepared {
-        val agentSettings = settings.toAgentSettings()
-        val planMode = settings.agentMode == com.muzhou.droidagent.agent.AgentMode.PLAN
+        val agentSettings = settings.toAgentSettings(context)
+        val mutatingBlocked = agentSettings.agentMode == AgentMode.PLAN ||
+            agentSettings.permissionMode == PermissionMode.READ_ONLY
         val vfs = WorkspaceFactory.create(context, workspace)
         val shell = ShellProvider(context, settings.termuxEnabled).forWorkspace(workspace)
         val session = AgentSessionContext(sessionId, depth)
-        val tools = ArrayList<AgentTool>().apply {
+        val tools = buildList {
             add(ReadFileTool())
-            if (!planMode) add(WriteFileTool())
-            if (!planMode) add(EditFileTool())
+            add(WriteFileTool())
+            add(EditFileTool())
             add(ListDirTool())
             add(GlobTool())
             add(GrepTool())
-            if (!planMode) add(DeleteFileTool())
-            if (!planMode) add(ShellTool())
+            add(DeleteFileTool())
+            add(ShellTool())
             add(JobListTool())
             add(JobOutputTool())
-            if (!planMode) add(JobKillTool())
+            add(JobKillTool())
             add(WebSearchTool())
             add(WebFetchTool())
             add(TodoWriteTool())
             if (depth < 2) add(TaskTool())
-            addAll(mcp.tools().filter { !planMode || !it.mutating })
-        }
+            addAll(mcp.tools())
+        }.filter { ToolPolicy.allows(it, agentSettings) && it.name !in settings.disabledTools }
         val registry = ToolRegistry(tools)
         val workspaceInfo = WorkspaceInfo(
             id = workspace.id,
             name = workspace.name,
             kind = when (workspace.kind) {
-                com.muzhou.droidagent.agent.workspace.WorkspaceKind.LOCAL -> "应用私有"
-                com.muzhou.droidagent.agent.workspace.WorkspaceKind.EXTERNAL -> "共享存储"
-                com.muzhou.droidagent.agent.workspace.WorkspaceKind.SAF -> "SAF 目录"
+                com.muzhou.droidagent.agent.workspace.WorkspaceKind.LOCAL -> "app-private storage"
+                com.muzhou.droidagent.agent.workspace.WorkspaceKind.EXTERNAL -> "shared storage"
+                com.muzhou.droidagent.agent.workspace.WorkspaceKind.SAF -> "SAF directory"
             },
             location = WorkspaceFactory.locationLabel(workspace),
-            shellBackend = if (planMode) null else shell?.backendName,
-            shellAvailable = !planMode && shell?.available == true,
+            shellBackend = if (mutatingBlocked) null else shell?.backendName,
+            shellAvailable = !mutatingBlocked && shell?.available == true,
         )
         val toolContext = ToolContext(
             context = context,
@@ -215,7 +218,7 @@ class AgentRunner(
         )
         loop.run(history)
         return lastText.ifBlank {
-            fatal?.let { "子代理执行失败：$it" } ?: "（子代理未返回文本结果）"
+            fatal?.let { "Subagent failed: $it" } ?: "(Subagent returned no text result)"
         }
     }
 }

@@ -11,7 +11,7 @@ fun normalizeRelative(path: String?): String {
     while (value.startsWith("./")) value = value.substring(2)
     if (value == "/" || value == ".") return "."
     val parts = value.split('/').filter { it.isNotEmpty() && it != "." }
-    if (parts.any { it == ".." }) throw VfsException("路径不能包含 '..'：$path")
+    if (parts.any { it == ".." }) throw VfsException("Path must not contain '..': $path")
     return parts.joinToString("/").ifEmpty { "." }
 }
 
@@ -24,7 +24,7 @@ fun absoluteFile(root: File, rel: String): File {
     val rootPath = root.canonicalFile.path
     val target = file.canonicalFile
     if (target.path != rootPath && !target.path.startsWith(rootPath + File.separator)) {
-        throw VfsException("路径越界：$rel")
+        throw VfsException("Path escapes the workspace: $rel")
     }
     return target
 }
@@ -37,8 +37,8 @@ class LocalFileSystem(
 
     override suspend fun list(rel: String): List<FsEntry> = withContext(Dispatchers.IO) {
         val dir = absoluteFile(root, rel)
-        if (!dir.exists()) throw VfsException("目录不存在：$rel")
-        if (!dir.isDirectory) throw VfsException("不是目录：$rel")
+        if (!dir.exists()) throw VfsException("Directory does not exist: $rel")
+        if (!dir.isDirectory) throw VfsException("Not a directory: $rel")
         val parent = normalizeRelative(rel)
         return@withContext dir.listFiles().orEmpty()
             .sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
@@ -55,10 +55,10 @@ class LocalFileSystem(
 
     override suspend fun readText(rel: String, maxBytes: Int): String = withContext(Dispatchers.IO) {
         val file = absoluteFile(root, rel)
-        if (!file.exists()) throw VfsException("文件不存在：$rel")
-        if (file.isDirectory) throw VfsException("这是目录，不是文件：$rel")
+        if (!file.exists()) throw VfsException("File does not exist: $rel")
+        if (file.isDirectory) throw VfsException("This is a directory, not a file: $rel")
         if (file.length() > maxBytes) {
-            throw VfsException("文件过大（${file.length()} 字节），请分段读取或使用 grep：$rel")
+            throw VfsException("File too large (${file.length()} bytes); read it in chunks or use grep: $rel")
         }
         return@withContext file.readBytes().toString(StandardCharsets.UTF_8)
     }
@@ -79,9 +79,9 @@ class LocalFileSystem(
 
     override suspend fun delete(rel: String, recursive: Boolean): Boolean = withContext(Dispatchers.IO) {
         val file = absoluteFile(root, rel)
-        if (file == root.canonicalFile) throw VfsException("不能删除工作区根目录")
+        if (file == root.canonicalFile) throw VfsException("Cannot delete the workspace root directory")
         if (!recursive && file.isDirectory && file.list()?.isNotEmpty() == true) {
-            throw VfsException("目录非空，无法删除：$rel")
+            throw VfsException("Directory is not empty and cannot be deleted: $rel")
         }
         deleteNoFollow(file)
     }
@@ -100,7 +100,7 @@ class LocalFileSystem(
     override suspend fun walk(rel: String, maxDepth: Int, maxEntries: Int): List<FsEntry> =
         withContext(Dispatchers.IO) {
             val start = absoluteFile(root, rel)
-            if (!start.exists()) throw VfsException("路径不存在：$rel")
+            if (!start.exists()) throw VfsException("Path does not exist: $rel")
             val results = ArrayList<FsEntry>()
             val queue = ArrayDeque<Pair<File, Int>>()
             val base = normalizeRelative(rel)

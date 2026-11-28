@@ -144,11 +144,14 @@ class SessionStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         result
     }
 
-    fun deleteEmptyDrafts() = synchronized(lock) {
+    fun deleteEmptyDrafts(defaultTitles: Collection<String>) = synchronized(lock) {
+        if (defaultTitles.isEmpty()) return@synchronized
         writableDatabase.execSQL(
-            "DELETE FROM sessions WHERE title = ? AND NOT EXISTS (" +
+            "DELETE FROM sessions WHERE title IN (" +
+                defaultTitles.joinToString(",") { "?" } +
+                ") AND NOT EXISTS (" +
                 "SELECT 1 FROM messages WHERE messages.session_id = sessions.id)",
-            arrayOf("新对话"),
+            defaultTitles.toTypedArray(),
         )
         Unit
     }
@@ -352,6 +355,45 @@ class SessionStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         sessionId = sessionId,
         message = ChatMessage.note(text.take(8_000), error),
     )
+
+    fun renameDraftSessions(oldTitles: Collection<String>, newTitle: String) = synchronized(lock) {
+        if (oldTitles.isEmpty()) return
+        val placeholders = oldTitles.joinToString(",") { "?" }
+        val args = ArrayList<Any>(oldTitles.size + 1)
+        args.add(newTitle)
+        args.addAll(oldTitles)
+        writableDatabase.execSQL(
+            "UPDATE sessions SET title = ? WHERE title IN ($placeholders) " +
+                "AND NOT EXISTS (SELECT 1 FROM messages WHERE messages.session_id = sessions.id)",
+            args.toTypedArray(),
+        )
+    }
+
+    fun renameDefaultWorkspace(name: String) {
+        synchronized(lock) {
+            val raw = readableDatabase.query(
+                "workspaces",
+                arrayOf("raw"),
+                "id = ?",
+                arrayOf("default"),
+                null,
+                null,
+                null,
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: return@synchronized
+            val workspace = runCatching {
+                AgentJson.json.decodeFromString(Workspace.serializer(), raw)
+            }.getOrNull() ?: return@synchronized
+            if (workspace.name == name) return@synchronized
+            writableDatabase.update(
+                "workspaces",
+                ContentValues().apply {
+                    put("raw", AgentJson.json.encodeToString(Workspace.serializer(), workspace.copy(name = name)))
+                },
+                "id = ?",
+                arrayOf("default"),
+            )
+        }
+    }
 
     fun lastUserSeq(sessionId: String): Int? = synchronized(lock) {
         readableDatabase.rawQuery(

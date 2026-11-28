@@ -2,6 +2,7 @@ package com.muzhou.droidagent.ui
 
 import com.muzhou.droidagent.data.AppContainer
 import com.muzhou.droidagent.data.ThemeMode
+import com.muzhou.droidagent.R
 import com.muzhou.droidagent.ui.chat.ChatScreen
 import com.muzhou.droidagent.ui.chat.ChatViewModel
 import com.muzhou.droidagent.ui.drawer.SessionDrawer
@@ -35,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -150,7 +152,7 @@ fun DroidAgentRoot(container: AppContainer) {
                 composable("files") {
                     val workspace = state.workspace
                     if (workspace == null) {
-                        LoadingPane("正在加载工作区…")
+                        LoadingPane(stringResource(R.string.loading_workspace))
                     } else {
                         FilesScreen(
                             workspace = workspace,
@@ -168,7 +170,7 @@ fun DroidAgentRoot(container: AppContainer) {
                     val workspace = state.workspace
                     val path = Uri.decode(entry.arguments?.getString("path").orEmpty())
                     if (workspace == null || path.isBlank()) {
-                        LoadingPane("无法打开文件")
+                        LoadingPane(stringResource(R.string.open_file_failed))
                     } else {
                         FileEditorScreen(
                             workspace = workspace,
@@ -180,7 +182,7 @@ fun DroidAgentRoot(container: AppContainer) {
                 composable("terminal") {
                     val workspace = state.workspace
                     if (workspace == null) {
-                        LoadingPane("正在加载工作区…")
+                        LoadingPane(stringResource(R.string.loading_workspace))
                     } else {
                         TerminalScreen(
                             workspace = workspace,

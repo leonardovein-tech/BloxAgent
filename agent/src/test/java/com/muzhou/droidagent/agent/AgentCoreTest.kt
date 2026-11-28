@@ -102,7 +102,7 @@ class AgentCoreTest {
         assertTrue(prompt.contains("演示"))
         assertTrue(prompt.contains("写测试"))
         assertTrue(prompt.contains("使用中文"))
-        assertTrue(prompt.contains("询问"))
+        assertTrue(prompt.contains("询问") || prompt.contains("Ask"))
     }
 
     @Test
@@ -115,8 +115,8 @@ class AgentCoreTest {
             mcpSummary = emptyList(),
             depth = 0,
         )
-        assertTrue(prompt.contains("Plan 模式"))
-        assertTrue(prompt.contains("不要修改文件"))
+        assertTrue(prompt.contains("Plan Mode"))
+        assertTrue(prompt.contains("Do not modify files"))
     }
 
     @Test

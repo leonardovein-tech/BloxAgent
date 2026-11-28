@@ -17,11 +17,11 @@ fun formatTime(timestamp: Long): String =
 fun truncateMiddle(text: String, max: Int): String {
     if (text.length <= max) return text
     val half = (max - 20) / 2
-    return text.take(half) + "\n…（内容已截断）…\n" + text.takeLast(half)
+    return text.take(half) + "\n…(content truncated)…\n" + text.takeLast(half)
 }
 
 fun truncateTail(text: String, max: Int): String =
-    if (text.length <= max) text else "…（前 ${text.length - max} 字符已截断）…\n" + text.takeLast(max)
+    if (text.length <= max) text else "…(first ${text.length - max} characters truncated)…\n" + text.takeLast(max)
 
 fun String.oneLine(max: Int = 160): String {
     val s = replace(Regex("\\s+"), " ").trim()

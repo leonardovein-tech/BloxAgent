@@ -139,8 +139,8 @@ object Schemas {
 
     fun todoItem(): JsonObject = objectSchema(
         mapOf(
-            "content" to string("任务内容"),
-            "status" to string("任务状态", enum = listOf("pending", "in_progress", "completed")),
+            "content" to string("Task content"),
+            "status" to string("Task status", enum = listOf("pending", "in_progress", "completed")),
         ),
         required = listOf("content", "status"),
     )
@@ -148,7 +148,7 @@ object Schemas {
 
 fun JsonObject.stringArg(name: String, default: String? = null): String =
     (this[name] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull ?: default
-        ?: throw ToolException("缺少参数：$name")
+        ?: throw ToolException("Missing argument: $name")
 
 fun JsonObject.optionalString(name: String): String? =
     (this[name] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
@@ -160,4 +160,4 @@ fun JsonObject.boolArg(name: String, default: Boolean): Boolean =
     (this[name] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull() ?: default
 
 fun JsonObject.requiredObject(name: String): JsonObject =
-    this[name] as? JsonObject ?: throw ToolException("缺少参数：$name")
+    this[name] as? JsonObject ?: throw ToolException("Missing argument: $name")

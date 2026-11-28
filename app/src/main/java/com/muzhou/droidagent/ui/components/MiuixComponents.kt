@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -84,6 +83,7 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.PopupPositionProvider
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import com.muzhou.droidagent.ui.safeBottomPadding
 
 enum class MiuixMenuPlacement {
     ABOVE_END,
@@ -98,7 +98,7 @@ fun MiuixWindowDialog(
     confirmText: String,
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
-    dismissText: String? = "取消",
+    dismissText: String? = null,
     confirmEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -130,7 +130,7 @@ fun MiuixWindowDialog(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .navigationBarsPadding()
+                .safeBottomPadding()
                 .imePadding()
                 .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 64.dp),
             contentAlignment = Alignment.BottomCenter,

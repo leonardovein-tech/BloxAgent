@@ -168,13 +168,13 @@ class ShellJobManager(
                 job.killed = true
                 job.running = false
                 job.finishedAt = System.currentTimeMillis()
-                appendLog(job, "\n[已请求终止后台任务]")
+                appendLog(job, "\n[background job kill requested]")
             }
         }
         return if (job.backend == "Termux Shell") {
-            "已请求终止 ${job.id}。Termux 后端可能仍在后台运行。"
+            "Kill requested for ${job.id}. The Termux backend may still be running in the background."
         } else {
-            "已终止 ${job.id}。"
+            "Killed ${job.id}."
         }
     }
 

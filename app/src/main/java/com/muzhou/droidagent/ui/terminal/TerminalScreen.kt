@@ -2,10 +2,11 @@ package com.muzhou.droidagent.ui.terminal
 
 import com.muzhou.droidagent.agent.shell.ShellProvider
 import com.muzhou.droidagent.agent.workspace.Workspace
+import com.muzhou.droidagent.R
 import com.muzhou.droidagent.ui.theme.DsTheme
+import com.muzhou.droidagent.ui.workspaceDisplayName
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,10 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,12 +42,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import com.muzhou.droidagent.ui.safeBottomPadding
+import com.muzhou.droidagent.ui.safeTopPadding
+
+@Composable
+private fun backendLabel(name: String?): String = when (name) {
+    null -> stringResource(R.string.term_shell_unavailable)
+    "Built-in Shell" -> stringResource(R.string.kernel_local_terminal)
+    else -> name
+}
 
 @Composable
 fun TerminalScreen(
@@ -63,9 +72,15 @@ fun TerminalScreen(
         runCatching { ShellProvider(context, termuxEnabled).forWorkspace(workspace) }.getOrNull()
     }
     var output by remember(workspace.id) {
+        val backend = shell?.backendName
+        val backendLabel = when (backend) {
+            null -> context.getString(R.string.term_unavailable)
+            "Built-in Shell" -> context.getString(R.string.kernel_local_terminal)
+            else -> backend
+        }
         mutableStateOf(
             "DroidAgent Terminal\n" +
-                "${workspace.name} · ${shell?.backendName ?: "不可用"}\n\n",
+                "${workspaceDisplayName(context, workspace)} · $backendLabel\n\n",
         )
     }
     var command by remember { mutableStateOf("") }
@@ -83,7 +98,7 @@ fun TerminalScreen(
         output += "$ $cmd\n"
         command = ""
         if (executor == null) {
-            output += "当前工作区不支持 Shell（SAF 目录无法映射为本地路径）。\n\n"
+            output += context.getString(R.string.term_unsupported) + "\n\n"
             return
         }
         running = true
@@ -91,9 +106,16 @@ fun TerminalScreen(
             val result = executor.run(cmd, 300_000)
             output += buildString {
                 append(result.combined())
-                append("\n[退出码 ${result.exitCode}")
-                if (result.timedOut) append(" · 超时")
-                append(" · ${result.durationMs}ms]\n\n")
+                append("\n")
+                append(
+                    context.getString(
+                        R.string.term_exit,
+                        result.exitCode,
+                        if (result.timedOut) context.getString(R.string.term_timeout) else "",
+                        result.durationMs,
+                    ),
+                )
+                append("\n\n")
             }
             running = false
         }
@@ -108,30 +130,30 @@ fun TerminalScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .safeTopPadding()
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = colors.textPrimary)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.files_back), tint = colors.textPrimary)
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    "终端",
+                    stringResource(R.string.term_title),
                     fontSize = 15.sp,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary,
                 )
                 Text(
-                    text = "${workspace.name} · ${shell?.backendName ?: "Shell 不可用"}",
+                    text = "${workspaceDisplayName(context, workspace)} · ${backendLabel(shell?.backendName)}",
                     fontSize = 10.sp,
                     lineHeight = 12.sp,
                     color = colors.textTertiary,
                 )
             }
             IconButton(onClick = { output = "" }) {
-                Icon(Icons.Outlined.Delete, contentDescription = "清空", tint = colors.textSecondary)
+                Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.term_clear), tint = colors.textSecondary)
             }
         }
         Box(
@@ -170,7 +192,7 @@ fun TerminalScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .safeBottomPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(colors.card)
@@ -195,7 +217,7 @@ fun TerminalScreen(
                     Box {
                         if (command.isEmpty()) {
                             Text(
-                                "输入命令，例如 ls -la",
+                                stringResource(R.string.term_placeholder),
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 12.5.sp,
                                 lineHeight = 13.sp,
@@ -213,7 +235,7 @@ fun TerminalScreen(
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Send,
-                    contentDescription = "执行",
+                    contentDescription = stringResource(R.string.term_run),
                     tint = if (command.isNotBlank() && !running) colors.brand else colors.textTertiary,
                     modifier = Modifier.size(19.dp),
                 )

@@ -2,6 +2,7 @@ package com.muzhou.droidagent.ui.markdown
 
 import com.muzhou.droidagent.ui.theme.DsColors
 import com.muzhou.droidagent.ui.theme.DsTheme
+import com.muzhou.droidagent.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -36,12 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -354,12 +355,17 @@ private fun CodeBlock(language: String, code: String) {
             ) {
                 Icon(
                     Icons.Outlined.ContentCopy,
-                    contentDescription = "复制代码",
+                    contentDescription = stringResource(R.string.markdown_copy_code),
                     modifier = Modifier.size(14.dp),
                     tint = colors.textSecondary,
                 )
                 Spacer(Modifier.width(4.dp))
-                Text(if (copied) "已复制" else "复制", fontSize = 12.sp, color = colors.textSecondary)
+                Text(
+                    if (copied) stringResource(R.string.markdown_copied)
+                    else stringResource(R.string.markdown_copy),
+                    fontSize = 12.sp,
+                    color = colors.textSecondary,
+                )
             }
         }
         Row(

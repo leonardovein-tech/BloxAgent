@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     val context: Context get() = appContext
+    val localizedContext: Context get() = AppLocale.wrap(appContext)
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val db = SessionStore(appContext)

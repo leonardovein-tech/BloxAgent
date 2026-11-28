@@ -2,6 +2,7 @@ package com.muzhou.droidagent.ui.chat
 
 import com.muzhou.droidagent.agent.AgentMode
 import com.muzhou.droidagent.agent.ReasoningEffort
+import com.muzhou.droidagent.R
 import com.muzhou.droidagent.ui.components.MiuixDropdownMenu
 import com.muzhou.droidagent.ui.components.MiuixMenuItem
 import com.muzhou.droidagent.ui.components.MiuixMenuPlacement
@@ -52,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,7 +122,7 @@ fun Composer(
                         Box {
                             if (value.isEmpty()) {
                                 Text(
-                                    text = "输入任务…",
+                                    text = stringResource(R.string.chat_input_hint),
                                     style = inputStyle.copy(color = colors.textTertiary),
                                 )
                             }
@@ -135,7 +137,7 @@ fun Composer(
                     IconButton(onClick = onPickAttachments, modifier = Modifier.size(38.dp)) {
                         Icon(
                             Icons.Outlined.AttachFile,
-                            contentDescription = "添加附件",
+                            contentDescription = stringResource(R.string.chat_add_attachment),
                             tint = colors.textSecondary,
                             modifier = Modifier.size(20.dp),
                         )
@@ -143,7 +145,7 @@ fun Composer(
                     IconButton(onClick = onOpenModelSettings, modifier = Modifier.size(38.dp)) {
                         Icon(
                             Icons.Outlined.Tune,
-                            contentDescription = "模型与 API 设置",
+                            contentDescription = stringResource(R.string.chat_model_settings),
                             tint = colors.textSecondary,
                             modifier = Modifier.size(20.dp),
                         )
@@ -176,7 +178,7 @@ fun Composer(
                         ) {
                             Icon(
                                 Icons.Filled.Stop,
-                                contentDescription = "停止",
+                                contentDescription = stringResource(R.string.chat_stop),
                                 tint = androidx.compose.ui.graphics.Color.White,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -192,7 +194,7 @@ fun Composer(
                         ) {
                             Icon(
                                 Icons.Filled.ArrowUpward,
-                                contentDescription = "发送",
+                                contentDescription = stringResource(R.string.chat_send),
                                 tint = if (canSend) androidx.compose.ui.graphics.Color.White else colors.textTertiary,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -220,7 +222,12 @@ fun Composer(
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "${stats.rounds} 轮 ${stats.steps} 步 · ${stats.tokensPerSecond.toInt()} tok/s",
+                    text = stringResource(
+                        R.string.chat_stats_rounds_steps,
+                        stats.rounds,
+                        stats.steps,
+                        stats.tokensPerSecond.toInt(),
+                    ),
                     fontSize = 9.5.sp,
                     color = colors.textTertiary,
                     maxLines = 1,
@@ -236,7 +243,11 @@ fun Composer(
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "${formatCompact(stats.totalTokens)} tok · 缓存命中 ${formatPercentCompact(stats.cacheHitPercent)}",
+                    text = stringResource(
+                        R.string.chat_stats_cache,
+                        formatCompact(stats.totalTokens),
+                        formatPercentCompact(stats.cacheHitPercent),
+                    ),
                     fontSize = 9.5.sp,
                     color = colors.textTertiary,
                     maxLines = 1,
@@ -282,9 +293,9 @@ private fun AgentModeButton(
         Icon(
             if (plan) Icons.Outlined.Map else Icons.Filled.PlayArrow,
             contentDescription = if (plan) {
-                "Plan 模式，点击切换到 Action"
+                stringResource(R.string.chat_mode_plan_toggle)
             } else {
-                "Action 模式，点击切换到 Plan"
+                stringResource(R.string.chat_mode_action_toggle)
             },
             tint = if (enabled) colors.textSecondary else colors.textTertiary,
             modifier = Modifier.size(19.dp),
@@ -318,7 +329,7 @@ private fun ReasoningChip(
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                text = "思考·${effort.label}",
+                text = stringResource(R.string.chat_thinking_chip, effort.label),
                 fontSize = 11.sp,
                 color = if (enabled) colors.textSecondary else colors.textTertiary,
                 maxLines = 1,
@@ -378,7 +389,7 @@ private fun AttachmentChip(attachment: AttachmentInput, onRemove: () -> Unit) {
         IconButton(onClick = onRemove, modifier = Modifier.size(24.dp)) {
             Icon(
                 Icons.Outlined.Close,
-                contentDescription = "移除附件",
+                contentDescription = stringResource(R.string.chat_remove_attachment),
                 tint = colors.textTertiary,
                 modifier = Modifier.size(13.dp),
             )

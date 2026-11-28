@@ -1,12 +1,11 @@
 package com.muzhou.droidagent.ui.chat
 
+import com.muzhou.droidagent.R
 import com.muzhou.droidagent.agent.AgentEvent
 import com.muzhou.droidagent.agent.AgentMode
 import com.muzhou.droidagent.agent.CommittedMessage
 import com.muzhou.droidagent.agent.ReasoningEffort
-import com.muzhou.droidagent.agent.TodoItem
 import com.muzhou.droidagent.agent.llm.ChatMessage
-import com.muzhou.droidagent.agent.mcp.McpManager
 import com.muzhou.droidagent.agent.tool.ApprovalDecision
 import com.muzhou.droidagent.agent.tool.ApprovalHandler
 import com.muzhou.droidagent.agent.tool.ApprovalRequest
@@ -16,6 +15,8 @@ import com.muzhou.droidagent.agent.workspace.WorkspaceKind
 import com.muzhou.droidagent.data.AppContainer
 import com.muzhou.droidagent.data.AppSettings
 import com.muzhou.droidagent.data.Session
+import com.muzhou.droidagent.data.defaultSessionTitles
+import com.muzhou.droidagent.data.isDefaultSessionTitle
 import android.net.Uri
 import android.util.Base64
 import androidx.documentfile.provider.DocumentFile
@@ -36,7 +37,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -49,6 +49,7 @@ class ChatViewModel(
     private val container: AppContainer,
 ) : ViewModel() {
     private val db = container.db
+    private val stringsContext: android.content.Context get() = container.localizedContext
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
@@ -82,14 +83,18 @@ class ChatViewModel(
                 val current = _state.value.session?.id
                 if (current != null && current == event.ownerId) {
                     val status = when {
-                        event.killed -> "已终止"
-                        event.exitCode == 0 -> "已完成（退出码 0）"
-                        event.exitCode != null -> "已结束（退出码 ${event.exitCode}）"
-                        else -> "已结束"
+                        event.killed -> stringsContext.getString(R.string.vm_job_killed)
+                        event.exitCode == 0 -> stringsContext.getString(R.string.vm_job_exit0)
+                        event.exitCode != null -> stringsContext.getString(R.string.vm_job_exit, event.exitCode)
+                        else -> stringsContext.getString(R.string.vm_job_finished)
                     }
                     addNote(
-                        "后台任务 ${event.id} $status：" +
+                        stringsContext.getString(
+                            R.string.vm_job_note,
+                            event.id,
+                            status,
                             event.command.lineSequence().firstOrNull().orEmpty().take(60),
+                        ),
                     )
                 }
             }
@@ -98,6 +103,14 @@ class ChatViewModel(
     }
 
     private suspend fun initialize() {
+        val draftTitle = stringsContext.getString(R.string.vm_new_chat)
+        withContext(Dispatchers.IO) {
+            db.renameDraftSessions(
+                oldTitles = defaultSessionTitles(draftTitle),
+                newTitle = draftTitle,
+            )
+            db.renameDefaultWorkspace(stringsContext.getString(R.string.chat_default_workspace))
+        }
         var workspaces = withContext(Dispatchers.IO) { db.listWorkspaces() }
         if (workspaces.none { it.id == "default" }) {
             withContext(Dispatchers.IO) { db.ensureDefaultWorkspace() }
@@ -108,9 +121,11 @@ class ChatViewModel(
             ?: workspaces.firstOrNull { it.id == "default" }
             ?: workspaces.first()
         withContext(Dispatchers.IO) {
-            db.deleteEmptyDrafts()
+            db.deleteEmptyDrafts(defaultSessionTitles(draftTitle))
         }
-        val draft = withContext(Dispatchers.IO) { db.createSession("新对话", activeWorkspace.id) }
+        val draft = withContext(Dispatchers.IO) {
+            db.createSession(draftTitle, activeWorkspace.id)
+        }
         val refreshedSessions = withContext(Dispatchers.IO) { db.listSessions() }
         _state.update {
             it.copy(
@@ -177,7 +192,7 @@ class ChatViewModel(
                 ?: _state.value.workspace?.id
                 ?: "default"
             val current = _state.value.session
-            if (current != null && current.title == "新对话") {
+            if (current != null && current.title == stringsContext.getString(R.string.vm_new_chat)) {
                 val empty = withContext(Dispatchers.IO) { db.messageCount(current.id) } == 0
                 if (empty) {
                     if (current.workspaceId == targetWorkspaceId) return@launch
@@ -185,7 +200,7 @@ class ChatViewModel(
                 }
             }
             val session = withContext(Dispatchers.IO) {
-                db.createSession("新对话", targetWorkspaceId)
+                db.createSession(stringsContext.getString(R.string.vm_new_chat), targetWorkspaceId)
             }
             refreshSessions()
             loadSessionInternal(session)
@@ -194,13 +209,15 @@ class ChatViewModel(
 
     fun selectSession(sessionId: String) {
         if (_state.value.isRunning) {
-            _state.update { it.copy(error = "请先停止当前任务，再切换会话") }
+            _state.update { it.copy(error = stringsContext.getString(R.string.vm_stop_first)) }
             return
         }
         if (_state.value.session?.id == sessionId) return
         viewModelScope.launch {
             val current = _state.value.session
-            if (current != null && current.id != sessionId && current.title == "新对话") {
+            if (current != null && current.id != sessionId &&
+                current.title == stringsContext.getString(R.string.vm_new_chat)
+            ) {
                 val empty = withContext(Dispatchers.IO) { db.messageCount(current.id) } == 0
                 if (empty) {
                     withContext(Dispatchers.IO) { db.deleteSession(current.id) }
@@ -229,7 +246,7 @@ class ChatViewModel(
     }
 
     fun renameSession(sessionId: String, title: String) {
-        val trimmed = title.trim().ifBlank { "未命名会话" }
+        val trimmed = title.trim().ifBlank { stringsContext.getString(R.string.vm_untitled) }
         viewModelScope.launch {
             withContext(Dispatchers.IO) { db.updateSessionTitle(sessionId, trimmed) }
             _state.update { st ->
@@ -249,7 +266,9 @@ class ChatViewModel(
             val remaining = withContext(Dispatchers.IO) { db.listSessions() }
             if (remaining.isEmpty()) {
                 val workspaceId = _state.value.workspace?.id ?: "default"
-                val created = withContext(Dispatchers.IO) { db.createSession("新对话", workspaceId) }
+                val created = withContext(Dispatchers.IO) {
+                    db.createSession(stringsContext.getString(R.string.vm_new_chat), workspaceId)
+                }
                 _state.update { it.copy(sessions = listOf(created)) }
                 loadSessionInternal(created)
             } else {
@@ -281,7 +300,15 @@ class ChatViewModel(
             } catch (cancelled: CancellationException) {
                 _state.update { it.copy(isRunning = false) }
             } catch (e: Exception) {
-                handleEvent(AgentEvent.Error("发送失败：${e.message ?: e.javaClass.simpleName}", fatal = true))
+                handleEvent(
+                    AgentEvent.Error(
+                        stringsContext.getString(
+                            R.string.vm_send_failed,
+                            e.message ?: e.javaClass.simpleName,
+                        ),
+                        fatal = true,
+                    ),
+                )
                 _state.update { it.copy(isRunning = false) }
             }
         }
@@ -306,7 +333,15 @@ class ChatViewModel(
             } catch (cancelled: CancellationException) {
                 _state.update { it.copy(isRunning = false) }
             } catch (e: Exception) {
-                handleEvent(AgentEvent.Error("重新生成失败：${e.message ?: e.javaClass.simpleName}", fatal = true))
+                handleEvent(
+                    AgentEvent.Error(
+                        stringsContext.getString(
+                            R.string.vm_regen_failed,
+                            e.message ?: e.javaClass.simpleName,
+                        ),
+                        fatal = true,
+                    ),
+                )
                 _state.update { it.copy(isRunning = false) }
             }
         }
@@ -321,7 +356,7 @@ class ChatViewModel(
                 if (System.currentTimeMillis() - lastAgentActivityAt > 12 * 60_000L) {
                     handleEvent(
                         AgentEvent.Error(
-                            "任务长时间无响应，已自动停止。可发送「继续」接着上一次任务。",
+                            stringsContext.getString(R.string.vm_watchdog),
                             fatal = true,
                         ),
                     )
@@ -355,7 +390,12 @@ class ChatViewModel(
         } catch (_: CancellationException) {
             // 取消由 AgentLoop 负责提交部分内容并发出事件
         } catch (e: Exception) {
-            handleEvent(AgentEvent.Error("运行失败：${e.message ?: e.javaClass.simpleName}", fatal = true))
+            handleEvent(
+                AgentEvent.Error(
+                    stringsContext.getString(R.string.vm_run_failed, e.message ?: e.javaClass.simpleName),
+                    fatal = true,
+                ),
+            )
         } finally {
             watchdog.cancel()
             flushStreams()
@@ -408,7 +448,11 @@ class ChatViewModel(
                 }
                 afterWorkspaceCreated(workspace)
             } catch (e: Exception) {
-                _state.update { it.copy(error = "创建工作区失败：${e.message}") }
+                _state.update {
+                    it.copy(
+                        error = stringsContext.getString(R.string.vm_create_ws_failed, e.message),
+                    )
+                }
             }
         }
     }
@@ -423,7 +467,11 @@ class ChatViewModel(
                 }
                 afterWorkspaceCreated(workspace)
             } catch (e: Exception) {
-                _state.update { it.copy(error = "创建共享工作区失败：${e.message}") }
+                _state.update {
+                    it.copy(
+                        error = stringsContext.getString(R.string.vm_create_shared_failed, e.message),
+                    )
+                }
             }
         }
     }
@@ -435,7 +483,8 @@ class ChatViewModel(
                 val doc = DocumentFile.fromTreeUri(container.context, uri)
                 val workspace = Workspace(
                     id = "saf_" + UUID.randomUUID().toString().take(8),
-                    name = doc?.name?.ifBlank { "SAF 工作区" } ?: "SAF 工作区",
+                    name = doc?.name?.ifBlank { stringsContext.getString(R.string.vm_saf_workspace) }
+                        ?: stringsContext.getString(R.string.vm_saf_workspace),
                     kind = WorkspaceKind.SAF,
                     uri = uriString,
                     createdAt = System.currentTimeMillis(),
@@ -443,7 +492,9 @@ class ChatViewModel(
                 withContext(Dispatchers.IO) { db.saveWorkspace(workspace) }
                 afterWorkspaceCreated(workspace)
             } catch (e: Exception) {
-                _state.update { it.copy(error = "打开 SAF 目录失败：${e.message}") }
+                _state.update {
+                    it.copy(error = stringsContext.getString(R.string.vm_open_saf_failed, e.message))
+                }
             }
         }
     }
@@ -457,7 +508,7 @@ class ChatViewModel(
         if (workspaceId == "default") return
         if (_state.value.isRunning) return
         if (_state.value.sessions.any { it.workspaceId == workspaceId }) {
-            _state.update { it.copy(error = "该工作区还有会话，请先删除会话") }
+            _state.update { it.copy(error = stringsContext.getString(R.string.vm_ws_has_sessions)) }
             return
         }
         viewModelScope.launch {
@@ -489,28 +540,30 @@ class ChatViewModel(
         text: String,
         attachments: List<AttachmentInput>,
     ) {
-        if (session.title != "新对话") return
+        val defaultTitle = stringsContext.getString(R.string.vm_new_chat)
+        if (!isDefaultSessionTitle(session.title, defaultTitle)) return
         val seed = buildString {
             if (text.isNotBlank()) append(text.take(1500))
             if (attachments.isNotEmpty()) {
                 if (isNotEmpty()) append('\n')
-                append("附件：")
-                append(attachments.joinToString("、") { it.name })
+                append("Attachments: ")
+                append(attachments.joinToString(", ") { it.name })
             }
         }
         val fallback = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(24)
             ?: attachments.firstOrNull()?.name?.take(24)
-            ?: "新对话"
+            ?: stringsContext.getString(R.string.vm_new_chat)
         val generated = try {
             withContext(Dispatchers.IO) {
                 container.client.complete(
-                    config = _state.value.settings.toAgentSettings().llmConfig(),
+                    config = _state.value.settings.toAgentSettings(container.context).llmConfig(),
                     messages = listOf(
                         ChatMessage.system(
-                            "你是对话标题生成器。根据用户的第一条消息，只输出一个不超过 12 个汉字的简短标题，" +
-                                "不要引号、标点、编号或解释。",
+                            stringsContext.getString(R.string.vm_title_prompt),
                         ),
-                        ChatMessage.user("用户的第一条消息：\n${seed.take(2000)}"),
+                        ChatMessage.user(
+                            stringsContext.getString(R.string.vm_title_user, seed.take(2000)),
+                        ),
                     ),
                     maxTokens = 32,
                     temperature = 0.2,
@@ -527,13 +580,15 @@ class ChatViewModel(
             ?.trim()
             ?.removePrefix("标题：")
             ?.removePrefix("标题:")
+            ?.removePrefix("Title:")
+            ?.removePrefix("Title：")
             ?.trim(' ', '"', '“', '”', '\'', '《', '》', '「', '」', '。', '.', '：', ':')
             ?.replace(Regex("\\s+"), " ")
             ?.take(24)
             ?.takeIf { it.isNotBlank() }
             ?: fallback
         val current = withContext(Dispatchers.IO) { db.getSession(session.id) }
-        if (current == null || current.title != "新对话") return
+        if (current == null || !isDefaultSessionTitle(current.title, defaultTitle)) return
         withContext(Dispatchers.IO) { db.updateSessionTitle(session.id, title) }
         _state.update { st ->
             st.copy(
@@ -555,12 +610,22 @@ class ChatViewModel(
         }
     }
 
+    /** 解析历史消息里的附件标记；兼容 1.1.0 之前写入的中文标记。 */
+    private fun attachmentName(content: String): String? {
+        val prefix = when {
+            content.startsWith("[Attachment: ") -> "[Attachment: "
+            content.startsWith("[附件: ") -> "[附件: "
+            else -> return null
+        }
+        return content.removePrefix(prefix).substringBefore(']').substringBefore('）').ifBlank { null }
+    }
+
     private fun buildUserMessage(text: String, attachments: List<AttachmentInput>): ChatMessage {
         if (attachments.isEmpty()) return ChatMessage.user(text)
         val array = buildJsonArray {
             add(buildJsonObject {
                 put("type", "text")
-                put("text", text.ifBlank { "请查看以下附件。" })
+                put("text", text.ifBlank { "Please check the attachments." })
             })
             attachments.forEach { attachment ->
                 if (attachment.isImage) {
@@ -572,9 +637,9 @@ class ChatViewModel(
                     })
                 } else {
                     val content = if (looksBinary(attachment.bytes)) {
-                        "[附件: ${attachment.name}]（二进制文件，未包含内容）"
+                        "[Attachment: ${attachment.name}] (binary file, content omitted)"
                     } else {
-                        "[附件: ${attachment.name}]\n" + String(attachment.bytes, Charsets.UTF_8).take(400_000)
+                        "[Attachment: ${attachment.name}]\n" + String(attachment.bytes, Charsets.UTF_8).take(400_000)
                     }
                     add(buildJsonObject {
                         put("type", "text")
@@ -610,15 +675,21 @@ class ChatViewModel(
                 val content = (obj["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 if (index == 0) {
                     text = content
-                } else if (content.startsWith("[附件: ")) {
-                    val name = content.removePrefix("[附件: ").substringBefore(']').substringBefore('）')
-                    if (name.isNotBlank() && name !in attachmentLabels) attachmentLabels.add(name)
+                } else {
+                    val name = attachmentName(content)
+                    if (name != null && name !in attachmentLabels) attachmentLabels.add(name)
                 }
             }
         }
         return ChatItem.User(
             key = "user_" + UUID.randomUUID().toString().take(8),
-            text = text.ifBlank { if (images > 0 || attachmentLabels.isNotEmpty()) "（附件消息）" else "" },
+            text = text.ifBlank {
+                if (images > 0 || attachmentLabels.isNotEmpty()) {
+                    stringsContext.getString(R.string.chat_attachment_message)
+                } else {
+                    ""
+                }
+            },
             attachments = attachmentLabels,
             imageCount = images,
         )
@@ -670,11 +741,7 @@ class ChatViewModel(
                         val output = message.plainText()
                         calls[location.second] = call.copy(
                             output = output,
-                            status = if (output.startsWith("工具执行失败") || output.startsWith("用户拒绝")) {
-                                ToolStatus.ERROR
-                            } else {
-                                ToolStatus.DONE
-                            },
+                            status = if (message.isError == true) ToolStatus.ERROR else ToolStatus.DONE,
                         )
                         items[location.first] = assistant.copy(toolCalls = calls)
                     }
@@ -703,7 +770,7 @@ class ChatViewModel(
                         if (call.status == ToolStatus.WAITING) {
                             call.copy(
                                 status = ToolStatus.ERROR,
-                                output = "（该工具调用被中断，未返回结果。下次发送消息时会自动补全上下文。）",
+                                output = stringsContext.getString(R.string.chat_interrupted_tool),
                             )
                         } else {
                             call
@@ -721,7 +788,7 @@ class ChatViewModel(
         val pending = LinkedHashMap<String, String>()
         fun flushPending() {
             pending.forEach { (id, name) ->
-                result.add(ChatMessage.tool(id, name, "（该工具调用被用户中断，没有返回结果。）"))
+                result.add(ChatMessage.tool(id, name, "(The tool call was interrupted by the user without a result.)"))
             }
             pending.clear()
         }
@@ -734,9 +801,7 @@ class ChatViewModel(
             }
             if (pending.isNotEmpty()) flushPending()
             if (message.role == "assistant") {
-                if (message.plainText().isBlank() && message.toolCalls.isNullOrEmpty() &&
-                    message.reasoningContent.isNullOrBlank()
-                ) {
+                if (message.plainText().isBlank() && message.toolCalls.isNullOrEmpty()) {
                     continue
                 }
                 message.toolCalls?.forEach { pending[it.id] = it.function.name }
@@ -820,12 +885,18 @@ class ChatViewModel(
                 }
             }
             is AgentEvent.ContextStats -> _state.update { it.copy(contextStats = event) }
-            is AgentEvent.SubAgentStarted -> addNote("子代理启动：${event.description}")
+            is AgentEvent.SubAgentStarted -> addNote(
+                stringsContext.getString(R.string.chat_subagent_started, event.description),
+            )
             is AgentEvent.SubAgentFinished -> addNote(
-                if (event.isError) "子代理失败：${event.description}" else "子代理完成：${event.description}",
+                if (event.isError) {
+                    stringsContext.getString(R.string.chat_subagent_failed, event.description)
+                } else {
+                    stringsContext.getString(R.string.chat_subagent_finished, event.description)
+                },
                 error = event.isError,
             )
-            is AgentEvent.Compaction -> addNoteOnce("上下文已压缩")
+            is AgentEvent.Compaction -> addNoteOnce(stringsContext.getString(R.string.chat_context_compacted))
             is AgentEvent.Error -> {
                 flushStreams()
                 addNote(event.message, error = true)

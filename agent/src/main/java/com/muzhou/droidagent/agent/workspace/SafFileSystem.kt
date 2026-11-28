@@ -15,7 +15,7 @@ class SafFileSystem(
     override val writable: Boolean = true,
 ) : VirtualFileSystem {
     private val root: DocumentFile = DocumentFile.fromTreeUri(context, treeUri)
-        ?: throw VfsException("无法打开 SAF 目录")
+        ?: throw VfsException("Cannot open the SAF directory")
     private val rootUri: Uri = treeUri
     override val displayRoot: String = buildString {
         append(root.name ?: rootUri.authority ?: "SAF")
@@ -26,14 +26,14 @@ class SafFileSystem(
 
     override suspend fun list(rel: String): List<FsEntry> = withContext(Dispatchers.IO) {
         val parent = normalizeRelative(rel)
-        val dir = resolve(parent) ?: throw VfsException("目录不存在：$rel")
-        if (!dir.isDirectory) throw VfsException("不是目录：$rel")
+        val dir = resolve(parent) ?: throw VfsException("Directory does not exist: $rel")
+        if (!dir.isDirectory) throw VfsException("Not a directory: $rel")
         dir.listFiles()
             .sortedWith(compareByDescending<DocumentFile> { it.isDirectory }.thenBy { (it.name ?: "").lowercase() })
             .map { doc ->
                 FsEntry(
-                    relPath = childRelative(parent, doc.name ?: "(未命名)"),
-                    name = doc.name ?: "(未命名)",
+                    relPath = childRelative(parent, doc.name ?: "(unnamed)"),
+                    name = doc.name ?: "(unnamed)",
                     isDirectory = doc.isDirectory,
                     size = doc.length(),
                     lastModified = doc.lastModified(),
@@ -42,31 +42,31 @@ class SafFileSystem(
     }
 
     override suspend fun readText(rel: String, maxBytes: Int): String = withContext(Dispatchers.IO) {
-        val doc = resolve(normalizeRelative(rel)) ?: throw VfsException("文件不存在：$rel")
-        if (doc.isDirectory) throw VfsException("这是目录，不是文件：$rel")
+        val doc = resolve(normalizeRelative(rel)) ?: throw VfsException("File does not exist: $rel")
+        if (doc.isDirectory) throw VfsException("This is a directory, not a file: $rel")
         if (doc.length() > maxBytes) {
-            throw VfsException("文件过大（${doc.length()} 字节），请分段读取或使用 grep：$rel")
+            throw VfsException("File too large (${doc.length()} bytes); read it in chunks or use grep: $rel")
         }
         val input = context.contentResolver.openInputStream(doc.uri)
-            ?: throw VfsException("无法读取文件：$rel")
+            ?: throw VfsException("Cannot read file: $rel")
         input.use { it.readBytes().toString(Charsets.UTF_8) }
     }
 
     override suspend fun writeText(rel: String, content: String) = withContext(Dispatchers.IO) {
         val normalized = normalizeRelative(rel)
-        if (normalized == ".") throw VfsException("不能写入工作区根目录")
+        if (normalized == ".") throw VfsException("Cannot write to the workspace root directory")
         val parentPath = normalized.substringBeforeLast('/', ".")
         val name = normalized.substringAfterLast('/')
         val parent = resolveDirectory(parentPath, create = true)
-            ?: throw VfsException("无法创建目录：$parentPath")
+            ?: throw VfsException("Cannot create directory: $parentPath")
         var doc = parent.findFile(name)
-        if (doc != null && doc.isDirectory) throw VfsException("同名目录已存在：$rel")
+        if (doc != null && doc.isDirectory) throw VfsException("A directory with the same name already exists: $rel")
         if (doc == null) {
             doc = parent.createFile(mimeOf(name), name)
-                ?: throw VfsException("无法创建文件：$rel")
+                ?: throw VfsException("Cannot create file: $rel")
         }
         val output = context.contentResolver.openOutputStream(doc.uri, "wt")
-            ?: throw VfsException("无法写入文件：$rel")
+            ?: throw VfsException("Cannot write file: $rel")
         output.use { it.write(content.toByteArray(Charsets.UTF_8)) }
     }
 
@@ -80,10 +80,10 @@ class SafFileSystem(
 
     override suspend fun delete(rel: String, recursive: Boolean): Boolean = withContext(Dispatchers.IO) {
         val normalized = normalizeRelative(rel)
-        if (normalized == ".") throw VfsException("不能删除工作区根目录")
+        if (normalized == ".") throw VfsException("Cannot delete the workspace root directory")
         val doc = resolve(normalized) ?: return@withContext false
         if (doc.isDirectory && !recursive && doc.listFiles().isNotEmpty()) {
-            throw VfsException("目录非空，无法删除：$rel")
+            throw VfsException("Directory is not empty and cannot be deleted: $rel")
         }
         if (doc.isDirectory && recursive) {
             doc.listFiles().forEach { deleteDocumentRecursive(it) }
@@ -94,7 +94,7 @@ class SafFileSystem(
     override suspend fun walk(rel: String, maxDepth: Int, maxEntries: Int): List<FsEntry> =
         withContext(Dispatchers.IO) {
             val startRel = normalizeRelative(rel)
-            val start = resolve(startRel) ?: throw VfsException("路径不存在：$rel")
+            val start = resolve(startRel) ?: throw VfsException("Path does not exist: $rel")
             val results = ArrayList<FsEntry>()
             val queue = ArrayDeque<Pair<DocumentFile, Int>>()
             if (start.isDirectory) queue.add(start to 0) else {
@@ -174,11 +174,11 @@ object WorkspaceFactory {
 
     fun create(context: Context, workspace: Workspace): VirtualFileSystem = when (workspace.kind) {
         WorkspaceKind.LOCAL, WorkspaceKind.EXTERNAL -> {
-            val path = workspace.path ?: throw VfsException("工作区路径为空")
+            val path = workspace.path ?: throw VfsException("Workspace path is empty")
             LocalFileSystem(File(path))
         }
         WorkspaceKind.SAF -> {
-            val uri = workspace.uri?.let(Uri::parse) ?: throw VfsException("工作区 URI 为空")
+            val uri = workspace.uri?.let(Uri::parse) ?: throw VfsException("Workspace URI is empty")
             SafFileSystem(context, uri)
         }
     }
@@ -210,7 +210,7 @@ object WorkspaceFactory {
         dir.mkdirs()
         return Workspace(
             id = "default",
-            name = "默认工作区",
+            name = "Default workspace",
             kind = WorkspaceKind.LOCAL,
             path = dir.absolutePath,
             createdAt = System.currentTimeMillis(),
@@ -220,10 +220,10 @@ object WorkspaceFactory {
     fun createLocalWorkspace(context: Context, name: String): Workspace {
         val id = "ws_" + java.util.UUID.randomUUID().toString().take(8)
         val dir = File(File(context.filesDir, "workspaces"), id)
-        if (!dir.mkdirs() && !dir.isDirectory) throw VfsException("无法创建本地工作区目录")
+        if (!dir.mkdirs() && !dir.isDirectory) throw VfsException("Cannot create the local workspace directory")
         return Workspace(
             id = id,
-            name = name.ifBlank { "本地工作区" },
+            name = name.ifBlank { "Local workspace" },
             kind = WorkspaceKind.LOCAL,
             path = dir.absolutePath,
         )
@@ -235,9 +235,9 @@ object WorkspaceFactory {
             .trim()
             .ifEmpty { "workspace" }
         val base = File(android.os.Environment.getExternalStorageDirectory(), "DroidAgent")
-        val dir = File(base, safeName)
+        val dir = base
         if (!dir.exists() && !dir.mkdirs()) {
-            throw VfsException("无法创建共享存储目录，请先授予“所有文件访问权限”")
+            throw VfsException("Cannot create the shared storage directory. Grant \"All files access\" first.")
         }
         val id = "sh_" + java.util.UUID.randomUUID().toString().take(8)
         return Workspace(
@@ -249,8 +249,8 @@ object WorkspaceFactory {
     }
 
     fun locationLabel(workspace: Workspace): String = when (workspace.kind) {
-        WorkspaceKind.LOCAL -> "应用私有 · ${workspace.path.orEmpty()}"
-        WorkspaceKind.EXTERNAL -> "共享存储 · ${workspace.path.orEmpty()}"
+        WorkspaceKind.LOCAL -> "App private · ${workspace.path.orEmpty()}"
+        WorkspaceKind.EXTERNAL -> "Shared storage · ${workspace.path.orEmpty()}"
         WorkspaceKind.SAF -> "SAF · ${workspace.uri.orEmpty()}"
     }
 }

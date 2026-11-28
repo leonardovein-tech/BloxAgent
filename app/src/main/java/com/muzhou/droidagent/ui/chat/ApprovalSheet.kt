@@ -2,6 +2,7 @@ package com.muzhou.droidagent.ui.chat
 
 import com.muzhou.droidagent.agent.tool.ApprovalDecision
 import com.muzhou.droidagent.agent.tool.ApprovalRequest
+import com.muzhou.droidagent.R
 import com.muzhou.droidagent.ui.theme.DsTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -22,7 +22,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -37,11 +36,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.muzhou.droidagent.ui.safeBottomPadding
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,8 +65,8 @@ fun ApprovalSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = sheetHeight)
+                .safeBottomPadding()
                 .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp),
         ) {
             Text(
@@ -97,7 +98,7 @@ fun ApprovalSheet(
             if (!request.diff.isNullOrBlank()) {
                 Spacer(Modifier.size(12.dp))
                 Text(
-                    text = "变更",
+                    text = stringResource(R.string.chat_approval_changes),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.textTertiary,
@@ -135,7 +136,7 @@ fun ApprovalSheet(
             ) {
                 Checkbox(checked = alwaysAllow, onCheckedChange = { alwaysAllow = it })
                 Text(
-                    text = "本会话始终允许",
+                    text = stringResource(R.string.chat_approval_allow_session),
                     fontSize = 11.sp,
                     color = colors.textSecondary,
                 )
@@ -151,7 +152,7 @@ fun ApprovalSheet(
                     onClick = { onDecision(ApprovalDecision.DENY) },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("拒绝", fontSize = 14.sp, color = colors.textPrimary)
+                    Text(stringResource(R.string.chat_approval_deny), fontSize = 14.sp, color = colors.textPrimary)
                 }
                 Button(
                     onClick = {
@@ -165,7 +166,7 @@ fun ApprovalSheet(
                         contentColor = Color.White,
                     ),
                 ) {
-                    Text("允许本次执行", fontSize = 14.sp)
+                    Text(stringResource(R.string.chat_approval_allow), fontSize = 14.sp)
                 }
             }
         }

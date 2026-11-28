@@ -25,6 +25,7 @@ data class McpAnnotations(
 @Serializable
 data class McpToolInfo(
     val name: String,
+    val title: String? = null,
     val description: String? = null,
     @SerialName("inputSchema") val inputSchema: JsonObject? = null,
     val annotations: McpAnnotations? = null,

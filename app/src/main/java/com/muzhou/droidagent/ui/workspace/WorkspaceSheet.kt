@@ -1,10 +1,11 @@
 package com.muzhou.droidagent.ui.workspace
 
 import com.muzhou.droidagent.agent.workspace.Workspace
-import com.muzhou.droidagent.agent.workspace.WorkspaceFactory
 import com.muzhou.droidagent.agent.workspace.WorkspaceKind
+import com.muzhou.droidagent.R
 import com.muzhou.droidagent.ui.chat.ChatUiState
 import com.muzhou.droidagent.ui.theme.DsTheme
+import com.muzhou.droidagent.ui.workspaceDisplayName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -56,10 +55,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.muzhou.droidagent.ui.safeBottomPadding
 
 private enum class CreateKind { LOCAL, EXTERNAL }
 
@@ -95,7 +96,7 @@ fun WorkspaceSheet(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) createKind = CreateKind.EXTERNAL
-        else notice = "需要存储写入权限才能创建共享工作区，可改用 SAF 目录。"
+        else notice = context.getString(R.string.ws_permission_needed)
     }
 
     fun requestExternal() {
@@ -103,7 +104,7 @@ fun WorkspaceSheet(
             if (Environment.isExternalStorageManager()) {
                 createKind = CreateKind.EXTERNAL
             } else {
-                notice = "请先授予“所有文件访问权限”，返回后再次点击创建。"
+                notice = context.getString(R.string.ws_all_files)
                 runCatching {
                     context.startActivity(
                         Intent(
@@ -128,14 +129,14 @@ fun WorkspaceSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .safeBottomPadding()
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 20.dp),
         ) {
-            Text("工作区", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.ws_title), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.size(4.dp))
             Text(
-                text = "应用私有无需权限；共享存储支持 Termux Shell。",
+                text = stringResource(R.string.ws_hint),
                 fontSize = 11.sp,
                 color = colors.textTertiary,
             )
@@ -162,18 +163,18 @@ fun WorkspaceSheet(
             ) {
                 AddWorkspaceButton(
                     icon = Icons.Outlined.PhoneAndroid,
-                    label = "应用私有",
+                    label = stringResource(R.string.ws_local),
                     modifier = Modifier.weight(1f),
                 ) { createKind = CreateKind.LOCAL }
                 AddWorkspaceButton(
                     icon = Icons.Outlined.SdCard,
-                    label = "共享存储",
+                    label = stringResource(R.string.ws_external),
                     modifier = Modifier.weight(1f),
                     onClick = { requestExternal() },
                 )
                 AddWorkspaceButton(
                     icon = Icons.Outlined.FolderOpen,
-                    label = "SAF 目录",
+                    label = stringResource(R.string.ws_saf),
                     modifier = Modifier.weight(1f),
                 ) { safPicker.launch(null) }
             }
@@ -185,10 +186,20 @@ fun WorkspaceSheet(
     }
 
     createKind?.let { kind ->
-        var name by remember(kind) { mutableStateOf(if (kind == CreateKind.LOCAL) "本地工作区" else "共享工作区") }
+        var name by remember(kind) {
+            mutableStateOf(
+                if (kind == CreateKind.LOCAL) context.getString(R.string.ws_new_local)
+                else context.getString(R.string.ws_new_external),
+            )
+        }
         AlertDialog(
             onDismissRequest = { createKind = null },
-            title = { Text(if (kind == CreateKind.LOCAL) "新建应用私有工作区" else "新建共享存储工作区") },
+            title = {
+                Text(
+                    if (kind == CreateKind.LOCAL) stringResource(R.string.ws_new_local_title)
+                    else stringResource(R.string.ws_new_external_title),
+                )
+            },
             text = {
                 Column {
                     OutlinedTextField(
@@ -196,7 +207,7 @@ fun WorkspaceSheet(
                         onValueChange = { name = it },
                         singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, lineHeight = 15.sp),
-                        label = { Text("工作区名称") },
+                        label = { Text(stringResource(R.string.ws_name)) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -208,10 +219,10 @@ fun WorkspaceSheet(
                         createKind = null
                         onDismiss()
                     },
-                ) { Text("创建") }
+                ) { Text(stringResource(R.string.ws_create)) }
             },
             dismissButton = {
-                TextButton(onClick = { createKind = null }) { Text("取消") }
+                TextButton(onClick = { createKind = null }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }
@@ -246,7 +257,7 @@ private fun WorkspaceRow(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = workspace.name,
+                text = workspaceDisplayName(workspace),
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.textPrimary,
@@ -255,8 +266,8 @@ private fun WorkspaceRow(
             )
             Text(
                 text = when (workspace.kind) {
-                    WorkspaceKind.LOCAL -> "应用私有 · ${workspace.path.orEmpty()}"
-                    WorkspaceKind.EXTERNAL -> "共享存储 · ${workspace.path.orEmpty()}"
+                    WorkspaceKind.LOCAL -> stringResource(R.string.ws_local_label, workspace.path.orEmpty())
+                    WorkspaceKind.EXTERNAL -> stringResource(R.string.ws_external_label, workspace.path.orEmpty())
                     WorkspaceKind.SAF -> "SAF · ${workspace.uri.orEmpty()}"
                 },
                 fontSize = 10.sp,
@@ -268,7 +279,7 @@ private fun WorkspaceRow(
         if (selected) {
             Icon(
                 Icons.Filled.CheckCircle,
-                contentDescription = "当前工作区",
+                contentDescription = stringResource(R.string.ws_current),
                 tint = colors.brand,
                 modifier = Modifier.size(17.dp),
             )
@@ -277,7 +288,7 @@ private fun WorkspaceRow(
             IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
                 Icon(
                     Icons.Outlined.Delete,
-                    contentDescription = "删除工作区",
+                    contentDescription = stringResource(R.string.ws_delete),
                     tint = colors.textTertiary,
                     modifier = Modifier.size(16.dp),
                 )

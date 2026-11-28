@@ -84,10 +84,10 @@ class WebTools(
             }
             if (errors.isNotEmpty()) {
                 throw ToolException(
-                    "搜索失败：${errors.joinToString("；")}。可改用 web_fetch 直接访问已知网址。",
+                    "Search failed: ${errors.joinToString("; ")}. You can use web_fetch to open a known URL directly.",
                 )
             }
-            "没有找到相关结果。"
+            "No relevant results found."
         }
 
     suspend fun fetch(url: String, maxChars: Int): String = withContext(Dispatchers.IO) {
@@ -113,15 +113,15 @@ class WebTools(
                     delay(300L * attempt)
                     continue
                 }
-                throw ToolException("网页请求失败：${e.message.orEmpty()}")
+                throw ToolException("Page request failed: ${e.message.orEmpty()}")
             }
 
             if (response.code in 300..399) {
                 val location = response.header("Location")
                 response.close()
-                if (location.isNullOrBlank()) throw ToolException("网页重定向缺少 Location")
-                if (++redirects > MAX_REDIRECTS) throw ToolException("网页重定向次数过多")
-                val next = current.resolve(location) ?: throw ToolException("无效的重定向地址")
+                if (location.isNullOrBlank()) throw ToolException("Page redirect is missing a Location header")
+                if (++redirects > MAX_REDIRECTS) throw ToolException("Too many page redirects")
+                val next = current.resolve(location) ?: throw ToolException("Invalid redirect URL")
                 current = validateUrl(next.toString())
                 continue
             }
@@ -136,9 +136,9 @@ class WebTools(
                 }
                 throw ToolException(
                     when (code) {
-                        401, 403 -> "网页请求失败：HTTP $code（站点可能拒绝自动抓取）"
-                        429 -> "网页请求失败：HTTP 429（请求过于频繁）"
-                        else -> "网页请求失败：HTTP $code"
+                        401, 403 -> "Page request failed: HTTP $code (the site may reject automated fetching)"
+                        429 -> "Page request failed: HTTP 429 (rate limited)"
+                        else -> "Page request failed: HTTP $code"
                     },
                 )
             }
@@ -160,12 +160,12 @@ class WebTools(
                 ) {
                     val text = decodeText(bytes, charset)
                     if (text.contains('\u0000')) {
-                        "无法提取网页正文：二进制内容（地址：$current）"
+                        "Unable to extract page content: binary data (URL: $current)"
                     } else {
-                        "地址：$current\n\n" + clip(text, maxChars)
+                        "URL: $current\n\n" + clip(text, maxChars)
                     }
                 } else {
-                    "无法提取网页正文：不支持的内容类型 ${mime.ifBlank { "未知" }}（地址：$current）"
+                    "Unable to extract page content: unsupported content type ${mime.ifBlank { "unknown" }} (URL: $current)"
                 }
             }
         }
@@ -204,9 +204,9 @@ class WebTools(
         val body = when {
             text.isNotBlank() -> clip(text, maxChars)
             description.isNotBlank() -> description
-            else -> "页面没有可提取的正文，可能是动态渲染页面"
+            else -> "The page has no extractable content; it may be rendered dynamically"
         }
-        return "标题：$title\n地址：$url\n\n$body"
+        return "Title: $title\nURL: $url\n\n$body"
     }
 
     private fun normalizeText(raw: String): String = raw
@@ -245,16 +245,16 @@ class WebTools(
         } catch (e: Exception) {
             throw ToolException(e.message.orEmpty())
         }
-        val root = AgentJson.parseObjectOrNull(body) ?: throw ToolException("返回无法解析的响应")
+        val root = AgentJson.parseObjectOrNull(body) ?: throw ToolException("The response could not be parsed")
         val results = root["results"]?.jsonArray
         val answer = (root["answer"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
         if ((results == null || results.isEmpty()) && answer == null) return null
         return buildString {
-            answer?.let { append("摘要：").append(it).append("\n\n") }
+            answer?.let { append("Summary: ").append(it).append("\n\n") }
             results?.take(maxResults)?.forEachIndexed { index, element ->
                 val obj = element.jsonObject
                 append(index + 1).append(". ")
-                append((obj["title"] as? JsonPrimitive)?.contentOrNull ?: "(无标题)").append('\n')
+                append((obj["title"] as? JsonPrimitive)?.contentOrNull ?: "(untitled)").append('\n')
                 append((obj["url"] as? JsonPrimitive)?.contentOrNull.orEmpty()).append('\n')
                 append((obj["content"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(600)).append("\n\n")
             }
@@ -323,7 +323,7 @@ class WebTools(
         if (form == null) builder.get() else builder.post(form)
         searchClient.newCall(builder.build()).execute().use { resp ->
             if (!resp.isSuccessful) throw ToolException("HTTP ${resp.code}")
-            val body = resp.body ?: throw ToolException("响应为空")
+            val body = resp.body ?: throw ToolException("Empty response")
             val contentType = resp.header("Content-Type").orEmpty()
             val charset = charsetName(
                 Regex("charset=([^;]+)", RegexOption.IGNORE_CASE)
@@ -429,8 +429,8 @@ class WebTools(
         bytes.take(minOf(bytes.size, 1024)).any { it == 0.toByte() }
 
     private fun validateUrl(raw: String): HttpUrl {
-        val url = raw.trim().toHttpUrlOrNull() ?: throw ToolException("无效的 URL：$raw")
-        if (url.scheme != "http" && url.scheme != "https") throw ToolException("仅支持 http/https URL")
+        val url = raw.trim().toHttpUrlOrNull() ?: throw ToolException("Invalid URL: $raw")
+        if (url.scheme != "http" && url.scheme != "https") throw ToolException("Only http/https URLs are supported")
         return url
     }
 
@@ -453,7 +453,7 @@ class WebTools(
 
         private fun clip(text: String, maxChars: Int): String {
             if (text.length <= maxChars) return text
-            return text.take(maxChars) + "\n\n…（正文已截断，共 ${text.length} 字符）"
+            return text.take(maxChars) + "\n\n… (content truncated, ${text.length} chars total)"
         }
     }
 }
