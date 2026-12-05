@@ -20,13 +20,6 @@ sealed interface AgentEvent {
         val summary: String?,
     ) : AgentEvent
     data class TodoUpdated(val items: List<TodoItem>) : AgentEvent
-    data class SubAgentStarted(val id: String, val description: String) : AgentEvent
-    data class SubAgentFinished(
-        val id: String,
-        val description: String,
-        val summary: String,
-        val isError: Boolean,
-    ) : AgentEvent
     data class UsageUpdated(
         val messageId: String,
         val usage: Usage?,
@@ -40,7 +33,6 @@ sealed interface AgentEvent {
         val totalTokens: Int,
         val windowTokens: Int,
     ) : AgentEvent
-    data object Compaction : AgentEvent
     data class Error(val message: String, val fatal: Boolean = true) : AgentEvent
     data object Cancelled : AgentEvent
     data object Finished : AgentEvent

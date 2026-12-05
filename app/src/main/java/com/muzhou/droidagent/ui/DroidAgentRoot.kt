@@ -6,6 +6,7 @@ import com.muzhou.droidagent.R
 import com.muzhou.droidagent.ui.chat.ChatScreen
 import com.muzhou.droidagent.ui.chat.ChatViewModel
 import com.muzhou.droidagent.ui.drawer.SessionDrawer
+import com.muzhou.droidagent.ui.drawer.SessionSearchOverlay
 import com.muzhou.droidagent.ui.files.FileEditorScreen
 import com.muzhou.droidagent.ui.files.FilesScreen
 import com.muzhou.droidagent.ui.settings.SettingsScreen
@@ -15,6 +16,7 @@ import com.muzhou.droidagent.ui.theme.DroidAgentTheme
 import com.muzhou.droidagent.ui.workspace.WorkspaceSheet
 import android.net.Uri
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,6 +30,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -48,6 +52,11 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
 
+private const val SEARCH_EXPAND_MS = 300
+private const val SEARCH_PAGE_FADE_IN_MS = 140
+private const val SEARCH_PAGE_FADE_OUT_MS = 110
+private const val SEARCH_COLLAPSE_MS = 240
+
 @Composable
 fun DroidAgentRoot(container: AppContainer) {
     val chatViewModel: ChatViewModel = viewModel(factory = ChatViewModel.factory(container))
@@ -60,23 +69,46 @@ fun DroidAgentRoot(container: AppContainer) {
         val drawerState = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()
         var showWorkspaceSheet by remember { mutableStateOf(false) }
+        var searching by remember { mutableStateOf(false) }
+        var searchOverlayMounted by remember { mutableStateOf(false) }
+        var closeDrawerAfterSearch by remember { mutableStateOf(false) }
+        val panelProgress = remember { Animatable(0f) }
+        val searchOverlayAlpha = remember { Animatable(0f) }
         val backStackEntry by navController.currentBackStackEntryAsState()
         val route = backStackEntry?.destination?.route
 
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = route == "chat",
+            gesturesEnabled = route == "chat" && !searching,
             drawerContent = {
                 SessionDrawer(
                     state = state,
-                    onClose = { scope.launch { drawerState.close() } },
+                    panelProgress = { panelProgress.value },
+                    onClose = {
+                        if (searching) {
+                            searching = false
+                            searchOverlayMounted = false
+                            chatViewModel.searchSessions("")
+                            scope.launch {
+                                panelProgress.snapTo(0f)
+                                searchOverlayAlpha.snapTo(0f)
+                            }
+                        }
+                        scope.launch { drawerState.close() }
+                    },
                     onNewSession = { chatViewModel.newSession() },
                     onNewSessionInWorkspace = { chatViewModel.newSession(it) },
                     onSelectSession = { chatViewModel.selectSession(it) },
                     onRenameSession = { id, title -> chatViewModel.renameSession(id, title) },
                     onDeleteSession = { chatViewModel.deleteSession(it) },
                     onManageWorkspaces = { showWorkspaceSheet = true },
-                    onSearchQuery = { chatViewModel.searchSessions(it) },
+                    onOpenSearch = {
+                        if (!searching) {
+                            chatViewModel.searchSessions("")
+                            searching = true
+                        }
+                    },
+                    onExitSearch = { searching = false },
                     onOpenSettings = { navController.navigate("settings") },
                     onToggleTheme = {
                         val next = when (state.settings.theme) {
@@ -131,7 +163,11 @@ fun DroidAgentRoot(container: AppContainer) {
                         onRegenerate = { chatViewModel.regenerate() },
                         onReasoningEffortChange = { chatViewModel.setReasoningEffort(it) },
                         onAgentModeChange = { chatViewModel.setAgentMode(it) },
-                        onOpenModelSettings = { navController.navigate("settings?page=model") },
+                        onModelChange = { providerId, model ->
+                            settingsViewModel.saveSettings(
+                                state.settings.copy(activeProviderId = providerId, activeModel = model),
+                            )
+                        },
                     )
                 }
                 composable(
@@ -191,6 +227,57 @@ fun DroidAgentRoot(container: AppContainer) {
                         )
                     }
                 }
+            }
+        }
+
+        // 打开：侧栏向右展开铺满，随后搜索页淡入；关闭：搜索页先淡出，再收回侧栏。
+        LaunchedEffect(searching) {
+            if (searching) {
+                closeDrawerAfterSearch = false
+                searchOverlayMounted = true
+                searchOverlayAlpha.snapTo(0f)
+                panelProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(SEARCH_EXPAND_MS, easing = FastOutSlowInEasing),
+                )
+                searchOverlayAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(SEARCH_PAGE_FADE_IN_MS, easing = FastOutSlowInEasing),
+                )
+            } else if (searchOverlayMounted) {
+                searchOverlayAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(SEARCH_PAGE_FADE_OUT_MS, easing = FastOutSlowInEasing),
+                )
+                panelProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(SEARCH_COLLAPSE_MS, easing = FastOutSlowInEasing),
+                )
+                searchOverlayMounted = false
+                chatViewModel.searchSessions("")
+                if (closeDrawerAfterSearch) {
+                    closeDrawerAfterSearch = false
+                    drawerState.close()
+                }
+            }
+        }
+
+        if (searchOverlayMounted) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = searchOverlayAlpha.value },
+            ) {
+                SessionSearchOverlay(
+                    state = state,
+                    onQueryChange = { chatViewModel.searchSessions(it) },
+                    onSelectSession = { sessionId ->
+                        chatViewModel.selectSession(sessionId)
+                        closeDrawerAfterSearch = true
+                        searching = false
+                    },
+                    onDismiss = { searching = false },
+                )
             }
         }
 

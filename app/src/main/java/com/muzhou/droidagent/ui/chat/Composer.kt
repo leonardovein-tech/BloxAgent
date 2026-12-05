@@ -39,7 +39,7 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ModelTraining
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,7 +65,7 @@ fun Composer(
     attachments: List<AttachmentInput>,
     onRemoveAttachment: (Int) -> Unit,
     onPickAttachments: () -> Unit,
-    onOpenModelSettings: () -> Unit,
+    onSelectModel: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
     isRunning: Boolean,
@@ -142,10 +142,10 @@ fun Composer(
                             modifier = Modifier.size(20.dp),
                         )
                     }
-                    IconButton(onClick = onOpenModelSettings, modifier = Modifier.size(38.dp)) {
+                    IconButton(onClick = onSelectModel, modifier = Modifier.size(38.dp)) {
                         Icon(
-                            Icons.Outlined.Tune,
-                            contentDescription = stringResource(R.string.chat_model_settings),
+                            Icons.Outlined.ModelTraining,
+                            contentDescription = stringResource(R.string.chat_select_model),
                             tint = colors.textSecondary,
                             modifier = Modifier.size(20.dp),
                         )

@@ -3,6 +3,7 @@ package com.muzhou.droidagent.ui.terminal
 import com.muzhou.droidagent.agent.shell.ShellProvider
 import com.muzhou.droidagent.agent.workspace.Workspace
 import com.muzhou.droidagent.R
+import com.muzhou.droidagent.ui.components.CircleBackButton
 import com.muzhou.droidagent.ui.theme.DsTheme
 import com.muzhou.droidagent.ui.workspaceDisplayName
 import androidx.compose.foundation.background
@@ -24,7 +25,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -134,8 +134,11 @@ fun TerminalScreen(
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.files_back), tint = colors.textPrimary)
+            Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircleBackButton(onClick = onBack)
             }
             Column(Modifier.weight(1f)) {
                 Text(

@@ -16,12 +16,20 @@ import com.muzhou.droidagent.agent.util.AgentJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import java.util.UUID
+
+/** 同一轮的多个 `task` 调用在开启并行子代理时才允许并发执行。 */
+internal fun shouldRunParallelToolCalls(names: List<String>, settings: AgentSettings): Boolean =
+    settings.parallelSubAgents && names.size > 1 && names.all { it == "task" }
 
 data class CommittedMessage(
     val id: String,
@@ -61,6 +69,7 @@ class AgentLoop(
     private val onMessage: suspend (CommittedMessage) -> Unit,
 ) {
     private val settingsProvider: () -> AgentSettings = { toolContext.settings }
+    private val historyLock = Any()
     private val eventSink: (AgentEvent) -> Unit = toolContext.events
     private var projectRules: String? = null
 
@@ -216,36 +225,72 @@ class AgentLoop(
                 return
             }
 
-            for (call in toolCalls) {
-                currentCoroutineContext().ensureActive()
-                val args = parseArguments(call.function.arguments)
-                eventSink(AgentEvent.ToolCallStarted(call.id, call.function.name, call.function.arguments))
-                val result = if (args == null) {
-                    ToolResult(
-                        toolContext.settings.strings.invalidToolArguments(call.function.arguments.take(500)),
-                        isError = true,
-                    )
-                } else {
-                    executeTool(call, args)
+            if (shouldRunParallelToolCalls(toolCalls.map { it.function.name }, settings)) {
+                runToolCallsInParallel(toolCalls, history)
+            } else {
+                for (call in toolCalls) {
+                    runToolCall(call, history)
                 }
-                val toolMessage = ChatMessage.tool(call.id, call.function.name, result.content, result.isError)
-                history.add(toolMessage)
-                withContext(NonCancellable) {
-                    onMessage(CommittedMessage("msg_" + UUID.randomUUID().toString().take(8), toolMessage))
-                }
-                eventSink(
-                    AgentEvent.ToolCallFinished(
-                        toolCallId = call.id,
-                        name = call.function.name,
-                        output = result.content,
-                        isError = result.isError,
-                        summary = result.summary,
-                    ),
-                )
             }
         }
         eventSink(AgentEvent.Error(settings.strings.maxRoundsReached(maxRounds), fatal = false))
         eventSink(AgentEvent.Finished)
+    }
+
+    private suspend fun runToolCall(call: ToolCall, history: MutableList<ChatMessage>) {
+        currentCoroutineContext().ensureActive()
+        eventSink(AgentEvent.ToolCallStarted(call.id, call.function.name, call.function.arguments))
+        commitToolResult(call, executeCall(call), history)
+    }
+
+    /** 先为全部调用广播 Started（卡片按调用顺序出现），再在信号量限制下并发执行。 */
+    private suspend fun runToolCallsInParallel(calls: List<ToolCall>, history: MutableList<ChatMessage>) {
+        val limit = toolContext.settings.maxParallelSubAgents.coerceIn(1, calls.size)
+        calls.forEach { call ->
+            eventSink(AgentEvent.ToolCallStarted(call.id, call.function.name, call.function.arguments))
+        }
+        coroutineScope {
+            val permits = Semaphore(limit)
+            calls.forEach { call ->
+                launch {
+                    val result = permits.withPermit { executeCall(call) }
+                    commitToolResult(call, result, history)
+                }
+            }
+        }
+    }
+
+    private suspend fun executeCall(call: ToolCall): ToolResult {
+        val args = parseArguments(call.function.arguments)
+        return if (args == null) {
+            ToolResult(
+                toolContext.settings.strings.invalidToolArguments(call.function.arguments.take(500)),
+                isError = true,
+            )
+        } else {
+            executeTool(call, args)
+        }
+    }
+
+    private suspend fun commitToolResult(
+        call: ToolCall,
+        result: ToolResult,
+        history: MutableList<ChatMessage>,
+    ) {
+        val toolMessage = ChatMessage.tool(call.id, call.function.name, result.content, result.isError)
+        synchronized(historyLock) { history.add(toolMessage) }
+        withContext(NonCancellable) {
+            onMessage(CommittedMessage("msg_" + UUID.randomUUID().toString().take(8), toolMessage))
+        }
+        eventSink(
+            AgentEvent.ToolCallFinished(
+                toolCallId = call.id,
+                name = call.function.name,
+                output = result.content,
+                isError = result.isError,
+                summary = result.summary,
+            ),
+        )
     }
 
     private suspend fun executeTool(call: ToolCall, args: JsonObject): ToolResult {
@@ -431,6 +476,5 @@ class AgentLoop(
                 "[Conversation summary]\n$summaryText\n\n(Above is a summary of earlier conversation; continue based on the real files in the workspace.)",
             ),
         )
-        eventSink(AgentEvent.Compaction)
     }
 }

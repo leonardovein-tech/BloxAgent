@@ -23,6 +23,7 @@ import androidx.core.view.WindowCompat
 data class DsColors(
     val dark: Boolean,
     val background: Color,
+    val page: Color,
     val sidebar: Color,
     val layer: Color,
     val card: Color,
@@ -49,6 +50,7 @@ data class DsColors(
 val LightDsColors = DsColors(
     dark = false,
     background = Color(0xFFFFFFFF),
+    page = Color(0xFFF2F3F5),
     sidebar = Color(0xFFF9FAFB),
     layer = Color(0xFFFFFFFF),
     card = Color(0xFFF5F6F7),
@@ -75,6 +77,7 @@ val LightDsColors = DsColors(
 val DarkDsColors = DsColors(
     dark = true,
     background = Color(0xFF151517),
+    page = Color(0xFF151517),
     sidebar = Color(0xFF1B1B1C),
     layer = Color(0xFF1F1F21),
     card = Color(0xFF2C2C2E),

@@ -13,7 +13,7 @@ DroidAgent 是一个运行在 Android 上的开源 AI Agent。应用使用 Kotli
 - **作者**：[muzhou07](https://github.com/muzhou07)
 - **仓库**：[muzhou07/DroidAgent](https://github.com/muzhou07/DroidAgent)
 - **包名**：`com.muzhou.droidagent`
-- **版本**：`1.2.0`
+- **版本**：`1.3.0`
 - **系统要求**：Android 8.0（API 26）及以上
 - **许可**：MIT
 
@@ -37,7 +37,7 @@ DroidAgent 是一个运行在 Android 上的开源 AI Agent。应用使用 Kotli
 | --- | --- |
 | ![语言](docs/screenshots/language.png) | ![Agent 设置](docs/screenshots/agent.png) |
 
-截图来自 Xiaomi 17 Pro（HyperOS 4 / Android 17，1220×2656）。
+截图用于展示界面，实际布局与版本信息以安装包为准。
 
 ## 功能
 
@@ -45,11 +45,13 @@ DroidAgent 是一个运行在 Android 上的开源 AI Agent。应用使用 Kotli
 
 - 多会话管理：新建、切换、重命名、删除。
 - 启动进入新对话页，并沿用上次使用的工作区；首条消息后由模型生成会话标题。
-- 侧栏按工作区分组会话，搜索同时匹配标题与消息内容。
+- 侧栏按工作区分组会话。搜索会把侧栏与搜索框展开为全屏页面：结果显示会话标题、命中片段并蓝色高亮，空白状态保持清爽。
 - OpenAI Chat Completions 流式接口，支持 `reasoning_content` 思考内容。
 - 工具调用多轮循环，自动累积流式工具参数。
 - 重新生成、停止生成、复制回答。
 - 思考强度 None / Low / High / Max（默认 High），可在设置与输入区切换，通过 `reasoning_effort` 发送。
+- 输入区模型切换：从已启用提供商及其模型中选择，点「完成」后生效。
+- 多提供商与多模型：每个提供商保存名称、Base URL、API Key 与任意数量模型；名称必填且唯一（默认按域名生成，如 Deepseek），Base URL 缺少协议时自动补 `https://`，HTTPS 失败自动回退 HTTP。模型列表从 `GET /models` 拉取，可刷新，也可手动添加。多个提供商可同时启用；模型选择弹窗只列出已启用且有模型的提供商，状态点为绿色（连接正常）、红色（连接失败）、灰色（已关闭）。允许关闭最后一个已启用提供商；没有可用模型时明确显示，不再沿用旧模型；旧的单提供商配置会自动迁移。
 - Plan / Action 模式切换：Plan 只进行分析、阅读、搜索与规划，运行期不注册写入与命令工具；Action 执行完整任务。输入区图标位于思考强度左侧，设置 → Agent 设置中也可切换。
 - 思考过程自动折叠，仅展开当前推理。
 - 请求失败时在会话内显示红色错误消息，并持久化到历史；错误不会发送给模型。
@@ -132,6 +134,7 @@ DroidAgent 是一个运行在 Android 上的开源 AI Agent。应用使用 Kotli
 
 - `task` 工具启动独立上下文的子代理，适合代码探索与批量分析。
 - 支持两层嵌套，共享工作区、MCP 与审批策略，但对话历史独立。
+- 并发子代理：设置 → Agent → 子代理可开启并发执行并设置并发数（默认 3，可自行调高，无硬上限）；并发子代理的审批请求会排队，逐次弹出。
 
 ## 架构
 
@@ -219,15 +222,17 @@ wsl -e bash -lc 'export JAVA_HOME=/path/to/jdk17; \
 
 - Markdown 解析（标题、列表、表格、未闭合代码块）
 - 流式工具调用参数累积
+- 并行 `task` 工具执行
 - Glob 匹配与路径穿越防护
 - OpenAI 消息序列化（assistant `content: null`、工具调用）
 - 多模态消息解析
 - 系统提示词与 Token 估算
+- 提供商/模型选择（关闭最后一个、无模型状态、旧模型隔离）
 - `web_fetch` 对非 HTTP/HTTPS 协议的拒绝
 
 ## 使用
 
-1. 打开应用，进入“设置 → 模型与 API”，填写 Base URL、API Key 与模型名。
+1. 打开应用，进入“设置 → 模型与 API”：添加提供商（名称、Base URL、API Key），拉取或手动添加至少一个模型，选择当前模型并保持提供商启用。
    - DeepSeek：`https://api.deepseek.com/v1` + `deepseek-flash`
    - OpenAI：`https://api.openai.com/v1` + `gpt-4o`
    - Ollama：`http://<局域网IP>:11434/v1` + 模型名
@@ -263,13 +268,14 @@ wsl -e bash -lc 'export JAVA_HOME=/path/to/jdk17; \
 - 本地、共享存储与 SAF 工作区的文件操作和 Shell 可用。
 - 冷启动沿用上次工作区；Termux 在共享工作区执行 `echo OK` 返回退出码 0。
 - 后台任务 `run_in_background` 与 `job_output(wait=true)` 正常。
+- 提供商/模型边界（关闭最后一个提供商、无模型状态、删除全部提供商后重启）与全屏搜索流程已在 Android 模拟器验证。
 - 单元测试通过，`lintDebug` 0 errors，`assembleDebug` 与签名 `assembleRelease` 通过。
 
 ## 开发与贡献
 
 - [AGENTS.md](AGENTS.md)：开发指南、代码结构、约束与发布流程。
 - [SECURITY.md](SECURITY.md)：安全策略、漏洞报告与已知风险。
-- [docs/RELEASE_NOTES_v1.2.0.md](docs/RELEASE_NOTES_v1.2.0.md)：v1.2.0 发布说明。
+- [docs/RELEASE_NOTES_v1.3.0.md](docs/RELEASE_NOTES_v1.3.0.md)：v1.3.0 发布说明。
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：第三方许可。
 
 ## 上游与致谢

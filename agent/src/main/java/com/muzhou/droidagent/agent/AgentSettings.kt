@@ -31,6 +31,8 @@ data class AgentSettings(
     val systemPromptExtra: String = "",
     val tavilyApiKey: String = "",
     val termuxEnabled: Boolean = false,
+    val parallelSubAgents: Boolean = false,
+    val maxParallelSubAgents: Int = 3,
     val requestTimeoutSeconds: Long = 300,
     val extraHeaders: Map<String, String> = emptyMap(),
     val strings: AgentStrings = AgentStrings.Chinese,

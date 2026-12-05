@@ -46,6 +46,33 @@ class OpenAiClient(
         tools: List<ToolDefinition> = emptyList(),
         onEvent: suspend (LlmEvent) -> Unit,
     ) = withContext(Dispatchers.IO) {
+        var emitted = false
+        val tracked: suspend (LlmEvent) -> Unit = { event ->
+            emitted = true
+            onEvent(event)
+        }
+        val normalized = config.copy(baseUrl = normalizeBaseUrl(config.baseUrl))
+        try {
+            streamOnce(normalized, messages, tools, tracked)
+        } catch (error: IOException) {
+            currentCoroutineContext().ensureActive()
+            val fallback = httpFallbackUrl(normalized.baseUrl)
+            if (emitted || fallback == null) {
+                throw LlmException(
+                    "Network error: ${error.message ?: error.javaClass.simpleName}",
+                    error,
+                )
+            }
+            streamOnce(normalized.copy(baseUrl = fallback), messages, tools, tracked)
+        }
+    }
+
+    private suspend fun streamOnce(
+        config: LlmConfig,
+        messages: List<ChatMessage>,
+        tools: List<ToolDefinition>,
+        onEvent: suspend (LlmEvent) -> Unit,
+    ) {
         val body = ChatRequest(
             model = config.model,
             messages = messages.withoutReasoning(),
@@ -143,7 +170,7 @@ class OpenAiClient(
             throw e
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
-            throw LlmException("Network error: ${e.message ?: e.javaClass.simpleName}", e)
+            throw e
         } finally {
             cancelHandle.dispose()
         }
@@ -155,6 +182,28 @@ class OpenAiClient(
         maxTokens: Int = 1500,
         temperature: Double = 0.2,
     ): String = withContext(Dispatchers.IO) {
+        val normalized = config.copy(baseUrl = normalizeBaseUrl(config.baseUrl))
+        try {
+            completeOnce(normalized, messages, maxTokens, temperature)
+        } catch (error: IOException) {
+            currentCoroutineContext().ensureActive()
+            val fallback = httpFallbackUrl(normalized.baseUrl)
+            if (fallback == null) {
+                throw LlmException(
+                    "Network error: ${error.message ?: error.javaClass.simpleName}",
+                    error,
+                )
+            }
+            completeOnce(normalized.copy(baseUrl = fallback), messages, maxTokens, temperature)
+        }
+    }
+
+    private suspend fun completeOnce(
+        config: LlmConfig,
+        messages: List<ChatMessage>,
+        maxTokens: Int,
+        temperature: Double,
+    ): String {
         val body = ChatRequest(
             model = config.model,
             messages = messages.withoutReasoning(),
@@ -165,7 +214,7 @@ class OpenAiClient(
         val request = buildRequest(config, body)
         val call = clientFor(config).newCall(request)
         val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { call.cancel() }
-        try {
+        return try {
             call.execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
@@ -186,7 +235,7 @@ class OpenAiClient(
             throw e
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
-            throw LlmException("Network error: ${e.message ?: e.javaClass.simpleName}", e)
+            throw e
         } finally {
             cancelHandle.dispose()
         }
@@ -235,7 +284,7 @@ class OpenAiClient(
     }
 
     private fun endpoint(rawBase: String): String {
-        val base = rawBase.trim().trimEnd('/')
+        val base = normalizeBaseUrl(rawBase).trimEnd('/')
         if (base.isEmpty()) throw LlmException("API address is empty; set a Base URL in settings")
         val url = base.toHttpUrlOrNull()
             ?: throw LlmException("Invalid API URL: $rawBase")

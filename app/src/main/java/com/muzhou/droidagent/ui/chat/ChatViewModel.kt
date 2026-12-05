@@ -26,6 +26,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -59,6 +62,7 @@ class ChatViewModel(
     private var lastAgentActivityAt = 0L
     private var searchJob: Job? = null
     private var approvalDeferred: CompletableDeferred<ApprovalDecision>? = null
+    private val approvalMutex = kotlinx.coroutines.sync.Mutex()
 
     private val streamLock = Any()
     private val pendingText = LinkedHashMap<String, StringBuilder>()
@@ -232,15 +236,14 @@ class ChatViewModel(
     fun searchSessions(query: String) {
         searchJob?.cancel()
         if (query.isBlank()) {
-            _state.update { it.copy(searchResults = emptySet()) }
+            _state.update { it.copy(searchHits = emptyList()) }
             return
         }
-        _state.update { it.copy(searchResults = emptySet()) }
         searchJob = viewModelScope.launch {
-            delay(180)
-            val ids = withContext(Dispatchers.IO) { db.searchSessionIds(query) }
+            delay(160)
+            val hits = withContext(Dispatchers.IO) { db.searchSessions(query) }
             if (query.isNotBlank()) {
-                _state.update { it.copy(searchResults = ids) }
+                _state.update { it.copy(searchHits = hits) }
             }
         }
     }
@@ -519,17 +522,20 @@ class ChatViewModel(
         }
     }
 
-    private suspend fun requestApproval(request: ApprovalRequest): ApprovalDecision {
-        val deferred = CompletableDeferred<ApprovalDecision>()
-        approvalDeferred = deferred
-        _state.update { it.copy(pendingApproval = request) }
-        return try {
-            deferred.await()
-        } finally {
-            if (approvalDeferred === deferred) approvalDeferred = null
-            _state.update { it.copy(pendingApproval = null) }
+    /** 并发子代理可能同时请求审批，这里串行化，确保同一时刻只有一个审批面板。 */
+    private suspend fun requestApproval(request: ApprovalRequest): ApprovalDecision =
+        approvalMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            val deferred = CompletableDeferred<ApprovalDecision>()
+            approvalDeferred = deferred
+            _state.update { it.copy(pendingApproval = request) }
+            try {
+                deferred.await()
+            } finally {
+                if (approvalDeferred === deferred) approvalDeferred = null
+                _state.update { it.copy(pendingApproval = null) }
+            }
         }
-    }
 
     fun refreshMcp() {
         container.refreshMcp()
@@ -885,18 +891,7 @@ class ChatViewModel(
                 }
             }
             is AgentEvent.ContextStats -> _state.update { it.copy(contextStats = event) }
-            is AgentEvent.SubAgentStarted -> addNote(
-                stringsContext.getString(R.string.chat_subagent_started, event.description),
-            )
-            is AgentEvent.SubAgentFinished -> addNote(
-                if (event.isError) {
-                    stringsContext.getString(R.string.chat_subagent_failed, event.description)
-                } else {
-                    stringsContext.getString(R.string.chat_subagent_finished, event.description)
-                },
-                error = event.isError,
-            )
-            is AgentEvent.Compaction -> addNoteOnce(stringsContext.getString(R.string.chat_context_compacted))
+
             is AgentEvent.Error -> {
                 flushStreams()
                 addNote(event.message, error = true)
@@ -1032,12 +1027,6 @@ class ChatViewModel(
         _state.update {
             it.copy(items = it.items + ChatItem.Note("note_" + UUID.randomUUID().toString().take(8), text, error))
         }
-    }
-
-    /** 与上一条提示相同时不重复追加，避免连续压缩产生大量同文案条目。 */
-    private fun addNoteOnce(text: String) {
-        if ((_state.value.items.lastOrNull() as? ChatItem.Note)?.text == text) return
-        addNote(text)
     }
 
     private fun persistNote(text: String, error: Boolean) {

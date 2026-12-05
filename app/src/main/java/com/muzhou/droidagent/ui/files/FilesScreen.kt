@@ -5,6 +5,8 @@ import com.muzhou.droidagent.agent.workspace.Workspace
 import com.muzhou.droidagent.agent.workspace.WorkspaceFactory
 import com.muzhou.droidagent.agent.util.formatBytes
 import com.muzhou.droidagent.R
+import com.muzhou.droidagent.ui.components.CircleBackButton
+import com.muzhou.droidagent.ui.components.CircleNavButton
 import com.muzhou.droidagent.ui.components.MiuixTextField
 import com.muzhou.droidagent.ui.theme.DsTheme
 import com.muzhou.droidagent.ui.workspaceDisplayName
@@ -28,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
@@ -110,12 +111,19 @@ fun FilesScreen(
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = if (path == ".") onBack else ({ path = path.substringBeforeLast('/', ".") })) {
-                Icon(
-                    if (path == ".") Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.ArrowUpward,
+            Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircleNavButton(
+                    icon = if (path == ".") Icons.AutoMirrored.Outlined.ArrowBack
+                    else Icons.Outlined.ArrowUpward,
                     contentDescription = if (path == ".") stringResource(R.string.files_back)
                     else stringResource(R.string.files_up),
-                    tint = colors.textPrimary,
+                    onClick = {
+                        if (path == ".") onBack()
+                        else path = path.substringBeforeLast('/', ".")
+                    },
                 )
             }
             Column(Modifier.weight(1f)) {
@@ -343,8 +351,11 @@ fun FileEditorScreen(
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.files_back), tint = colors.textPrimary)
+            Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircleBackButton(onClick = onBack)
             }
             Column(Modifier.weight(1f)) {
                 Text(

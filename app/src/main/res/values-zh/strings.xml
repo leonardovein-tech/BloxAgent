@@ -4,6 +4,7 @@
 
     <!-- Common -->
     <string name="action_back">返回</string>
+    <string name="action_clear">清除</string>
     <string name="action_close">关闭</string>
     <string name="action_cancel">取消</string>
     <string name="action_delete">删除</string>
@@ -28,12 +29,38 @@
     <string name="tools_available_count">%1$d/%2$d 个可用</string>
 
     <!-- Model settings -->
-    <string name="section_connection">连接</string>
+    <string name="section_current_model">当前模型</string>
+    <string name="section_providers">提供商</string>
+    <string name="provider_add">添加提供商</string>
+    <string name="provider_edit">编辑提供商</string>
+    <string name="provider_name">名称</string>
+    <string name="provider_name_taken">该名称已被使用</string>
+    <string name="provider_name_hint">Deepseek</string>
+    <string name="provider_models">模型列表</string>
+    <string name="provider_row_summary">%1$d 个模型 · %2$s</string>
+    <string name="provider_delete">删除提供商</string>
+    <string name="provider_delete_confirm">该提供商的地址、密钥与模型列表都会被删除。</string>
+    <string name="provider_search_models">搜索模型</string>
+    <string name="provider_model_total">共 %1$d 个模型</string>
+    <string name="provider_no_match">没有匹配的模型</string>
+    <string name="provider_model_name">模型名称</string>
+    <string name="provider_add_model">添加</string>
+    <string name="provider_refresh_models">刷新模型</string>
+    <string name="provider_fetched_count">已获取 %1$d 个模型</string>
+    <string name="provider_fetch_empty">接口未返回模型</string>
+    <string name="provider_fetch_failed">获取模型失败：%1$s</string>
+    <string name="action_done">完成</string>
+    <string name="provider_remove_model">移除模型</string>
+    <string name="provider_no_models">尚未添加模型</string>
+    <string name="provider_empty">尚未配置提供商</string>
+    <string name="model_unavailable">无可用模型</string>
+    <string name="provider_all_disabled">未启用提供商</string>
+    <string name="model_unavailable_hint">请添加或启用包含模型的提供商</string>
+    <string name="model_picker_title">选择模型</string>
     <string name="base_url">Base URL</string>
     <string name="api_key">API Key</string>
     <string name="show_key">显示密钥</string>
     <string name="hide_key">隐藏密钥</string>
-    <string name="model_name">模型名称</string>
     <string name="reasoning_effort">思考强度</string>
     <string name="advanced">高级</string>
     <string name="advanced_settings">高级设置</string>
@@ -58,6 +85,11 @@
     <string name="permission_read_only_desc">运行期拒绝所有写入与命令工具。</string>
     <string name="termux_shell">Termux Shell</string>
     <string name="section_search_extra">搜索与指令</string>
+    <string name="section_subagents">子代理</string>
+    <string name="parallel_subagents">并发执行</string>
+    <string name="parallel_subagents_desc">同一轮的多个 task 调用同时运行</string>
+    <string name="parallel_limit">最大并发数</string>
+    <string name="parallel_limit_hint">建议根据本机实际性能调整。</string>
     <string name="tavily_key">Tavily Key</string>
     <string name="system_extra">系统附加指令</string>
 
@@ -162,7 +194,7 @@
     <string name="chat_new_chat">新对话</string>
     <string name="chat_input_hint">输入任务…</string>
     <string name="chat_add_attachment">添加附件</string>
-    <string name="chat_model_settings">模型与 API 设置</string>
+    <string name="chat_select_model">选择模型</string>
     <string name="chat_stop">停止</string>
     <string name="chat_send">发送</string>
     <string name="chat_remove_attachment">移除附件</string>
@@ -177,7 +209,6 @@
     <string name="chat_copy">复制</string>
     <string name="chat_regenerate">重新生成</string>
     <string name="chat_usage">用量</string>
-    <string name="chat_context_compacted">上下文已压缩</string>
     <string name="chat_default_workspace">默认工作区</string>
     <string name="chat_tool_arguments">参数</string>
     <string name="chat_tool_output">输出</string>
@@ -191,9 +222,6 @@
     <string name="chat_workspace_root">工作区根目录</string>
     <string name="chat_attachment_message">（附件消息）</string>
     <string name="chat_interrupted_tool">（该工具调用被中断，未返回结果。下次发送消息时会自动补全上下文。）</string>
-    <string name="chat_subagent_started">子代理启动：%1$s</string>
-    <string name="chat_subagent_finished">子代理完成：%1$s</string>
-    <string name="chat_subagent_failed">子代理失败：%1$s</string>
     <string name="chat_time_rounds">%1$d 轮 %2$d 步</string>
     <string name="chat_approval_title">需要审批</string>
     <string name="chat_approval_allow_once">允许一次</string>

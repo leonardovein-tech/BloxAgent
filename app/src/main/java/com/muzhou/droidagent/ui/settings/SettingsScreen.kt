@@ -3,6 +3,7 @@ package com.muzhou.droidagent.ui.settings
 import com.muzhou.droidagent.BuildConfig
 import com.muzhou.droidagent.R
 import com.muzhou.droidagent.agent.AgentMode
+import com.muzhou.droidagent.agent.llm.ModelCatalog
 import com.muzhou.droidagent.agent.PermissionMode
 import com.muzhou.droidagent.agent.ReasoningEffort
 import com.muzhou.droidagent.agent.mcp.McpServerConfig
@@ -10,10 +11,16 @@ import com.muzhou.droidagent.agent.mcp.McpServerState
 import com.muzhou.droidagent.agent.mcp.McpToolProxy
 import com.muzhou.droidagent.data.AppLocale
 import com.muzhou.droidagent.data.AppSettings
+import com.muzhou.droidagent.data.ModelProvider
+import com.muzhou.droidagent.data.activeModelName
+import com.muzhou.droidagent.data.activeProvider
+import com.muzhou.droidagent.data.normalizeActiveProvider
 import com.muzhou.droidagent.data.ThemeMode
 import com.muzhou.droidagent.data.UpdateChecker
 import com.muzhou.droidagent.data.UpdateInfo
+import com.muzhou.droidagent.ui.components.CircleBackButton
 import com.muzhou.droidagent.ui.components.MiuixSlider
+import com.muzhou.droidagent.ui.components.SearchFieldSurface
 import com.muzhou.droidagent.ui.components.MiuixTextField
 import com.muzhou.droidagent.ui.components.MiuixWindowDialog
 import com.muzhou.droidagent.ui.safeBottomPadding
@@ -62,8 +69,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
@@ -87,8 +94,6 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -123,6 +128,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -150,7 +156,6 @@ fun SettingsScreen(
     var page by rememberSaveable { mutableStateOf(startPage) }
     var draft by remember { mutableStateOf(persisted) }
     var initialized by remember { mutableStateOf(false) }
-    var showApiKey by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
     var editingServer by remember { mutableStateOf<McpServerConfig?>(null) }
     var addServer by remember { mutableStateOf(false) }
@@ -227,7 +232,7 @@ fun SettingsScreen(
         }
     }
 
-    val pageBackground = if (colors.dark) colors.background else Color(0xFFF2F3F5)
+    val pageBackground = colors.page
 
     Box(
         modifier = Modifier
@@ -276,7 +281,7 @@ fun SettingsScreen(
                 ) { current ->
                     when (current) {
                     SettingsPage.HOME -> SettingsHome(
-                        model = draft.model,
+                        model = draft.activeModelName(),
                         mcpSummary = stringResource(R.string.mcp_enabled_count, servers.count { it.enabled }),
                         toolsSummary = run {
                             val mcpNames = mcpStates
@@ -299,8 +304,6 @@ fun SettingsScreen(
                     SettingsPage.MODEL -> ModelSettingsPage(
                         draft = draft,
                         onChange = { draft = it },
-                        showApiKey = showApiKey,
-                        onToggleApiKey = { showApiKey = !showApiKey },
                         advanced = advanced,
                         onToggleAdvanced = { advanced = !advanced },
                     )
@@ -503,26 +506,6 @@ private fun parseSettingsPage(raw: String?): SettingsPage = when (raw?.lowercase
 }
 
 @Composable
-private fun SettingsBackButton(onBack: () -> Unit) {
-    val colors = DsTheme.colors
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(colors.layer)
-            .clickable(onClick = onBack),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            Icons.AutoMirrored.Outlined.ArrowBack,
-            contentDescription = stringResource(R.string.action_back),
-            tint = colors.textPrimary,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-@Composable
 private fun SettingsTopBar(title: String, onBack: () -> Unit) {
     val colors = DsTheme.colors
     Box(
@@ -533,7 +516,7 @@ private fun SettingsTopBar(title: String, onBack: () -> Unit) {
             .height(44.dp),
     ) {
         Box(Modifier.align(Alignment.CenterStart)) {
-            SettingsBackButton(onBack)
+            CircleBackButton(onClick = onBack)
         }
         Text(
             text = title,
@@ -575,9 +558,11 @@ private fun ToolTopBar(
             .height(44.dp),
     ) {
         Box(Modifier.align(Alignment.CenterStart)) {
-            SettingsBackButton {
-                if (searchOpen) onToggleSearch() else onBack()
-            }
+            CircleBackButton(
+                onClick = {
+                    if (searchOpen) onToggleSearch() else onBack()
+                },
+            )
         }
         AnimatedContent(
             targetState = searchOpen,
@@ -595,15 +580,7 @@ private fun ToolTopBar(
                         .padding(start = 42.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .clip(CircleShape)
-                            .background(colors.layer)
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    SearchFieldSurface(modifier = Modifier.weight(1f)) {
                         Icon(
                             Icons.Outlined.Search,
                             contentDescription = null,
@@ -748,12 +725,30 @@ private fun SettingsHome(
 private fun ModelSettingsPage(
     draft: AppSettings,
     onChange: (AppSettings) -> Unit,
-    showApiKey: Boolean,
-    onToggleApiKey: () -> Unit,
     advanced: Boolean,
     onToggleAdvanced: () -> Unit,
 ) {
     val colors = DsTheme.colors
+    var showModelPicker by remember { mutableStateOf(false) }
+    var editingProvider by remember { mutableStateOf<ModelProvider?>(null) }
+    var creatingProvider by remember { mutableStateOf(false) }
+    var providerToDelete by remember { mutableStateOf<ModelProvider?>(null) }
+    // providerId -> (true = 连接成功, false = 连接失败, 缺失 = 检测中)
+    var providerStatus by remember { mutableStateOf<Map<String, Boolean?>>(emptyMap()) }
+
+    LaunchedEffect(draft.providers) {
+        providerStatus = emptyMap()
+        draft.providers.filter { it.enabled }.forEach { provider ->
+            launch {
+                val ok = runCatching {
+                    withContext(Dispatchers.IO) {
+                        ModelCatalog.fetchModels(provider.baseUrl, provider.apiKey, draft.extraHeaders)
+                    }
+                }.isSuccess
+                providerStatus = providerStatus + (provider.id to ok)
+            }
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -762,45 +757,118 @@ private fun ModelSettingsPage(
             .padding(horizontal = 16.dp)
             .padding(bottom = 12.dp),
     ) {
-        SectionLabel(stringResource(R.string.section_connection))
-        SettingsGroup(padding = 14.dp) {
-            SettingsField(
-                label = stringResource(R.string.base_url),
-                value = draft.baseUrl,
-                onValueChange = { onChange(draft.copy(baseUrl = it)) },
-                placeholder = "https://api.deepseek.com/v1",
-                keyboardType = KeyboardType.Uri,
-            )
-            SettingsField(
-                label = stringResource(R.string.api_key),
-                value = draft.apiKey,
-                onValueChange = { onChange(draft.copy(apiKey = it)) },
-                placeholder = "sk-…",
-                visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
-                trailing = {
-                    IconButton(onClick = onToggleApiKey) {
-                        Icon(
-                            if (showApiKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = stringResource(
-                                if (showApiKey) R.string.hide_key else R.string.show_key,
-                            ),
-                            tint = DsTheme.colors.textTertiary,
-                        )
-                    }
-                },
-            )
-            SettingsField(
-                label = stringResource(R.string.model_name),
-                value = draft.model,
-                onValueChange = { onChange(draft.copy(model = it)) },
-                placeholder = "deepseek-flash",
-            )
+        val activeProvider = draft.activeProvider()
+        val activeModel = draft.activeModelName()
+        val hasModel = activeModel.isNotBlank()
+
+        SectionLabel(stringResource(R.string.section_current_model))
+        SettingsGroup(padding = 6.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showModelPicker = true }
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (hasModel) activeModel
+                        else stringResource(R.string.model_unavailable),
+                        fontSize = 13.sp,
+                        color = if (hasModel) colors.textPrimary else colors.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = when {
+                            activeProvider != null -> activeProvider.name
+                            draft.providers.isEmpty() -> stringResource(R.string.provider_empty)
+                            else -> stringResource(R.string.provider_all_disabled)
+                        },
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = colors.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    Icons.Outlined.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.textTertiary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        if (!hasModel) {
             Text(
-                text = stringResource(R.string.reasoning_effort),
+                text = stringResource(R.string.model_unavailable_hint),
                 fontSize = 11.sp,
-                color = colors.textTertiary,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 5.dp),
+                lineHeight = 15.sp,
+                color = colors.warning,
+                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp),
             )
+        }
+
+        SectionLabel(stringResource(R.string.section_providers))
+        SettingsGroup(padding = 2.dp) {
+            draft.providers.forEachIndexed { index, provider ->
+                if (index > 0) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .height(1.dp)
+                            .background(colors.border),
+                    )
+                }
+                ProviderRow(
+                    provider = provider,
+                    enabled = provider.enabled,
+                    status = providerStatus[provider.id],
+                    onToggle = { enabled ->
+                        val providers = draft.providers.map {
+                            if (it.id == provider.id) it.copy(enabled = enabled) else it
+                        }
+                        onChange(
+                            draft.copy(providers = providers).normalizeActiveProvider(),
+                        )
+                    },
+                    onEdit = { editingProvider = provider },
+                    onDelete = { providerToDelete = provider },
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .height(1.dp)
+                    .background(colors.border),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { creatingProvider = true }
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Outlined.Add,
+                    contentDescription = null,
+                    tint = colors.brand,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.provider_add),
+                    fontSize = 13.sp,
+                    color = colors.brand,
+                )
+            }
+        }
+
+        SectionLabel(stringResource(R.string.reasoning_effort))
+        SettingsGroup(padding = 14.dp) {
             val selectedBackground = if (colors.dark) Color.White.copy(alpha = 0.14f) else colors.layer
             val selectedIndex = ReasoningEffort.entries.indexOf(draft.reasoningEffort).coerceAtLeast(0)
             val animatedIndex by animateFloatAsState(
@@ -910,6 +978,137 @@ private fun ModelSettingsPage(
             }
         }
     }
+
+    if (showModelPicker) {
+        ModelPickerDialog(
+            providers = draft.providers.filter { it.enabled && it.models.isNotEmpty() },
+            activeProviderId = draft.activeProviderId,
+            activeModel = draft.activeModelName(),
+            onSelect = { providerId, model ->
+                onChange(draft.copy(activeProviderId = providerId, activeModel = model))
+            },
+            onDismissRequest = { showModelPicker = false },
+        )
+    }
+
+    val editing = editingProvider
+    if (creatingProvider || editing != null) {
+        ProviderEditorDialog(
+            initial = editing,
+            otherNames = draft.providers.filter { it.id != editing?.id }.map { it.name },
+            extraHeaders = draft.extraHeaders,
+            onSave = { provider ->
+                val providers = if (draft.providers.any { it.id == provider.id }) {
+                    draft.providers.map { if (it.id == provider.id) provider else it }
+                } else {
+                    draft.providers + provider
+                }
+                onChange(draft.copy(providers = providers).normalizeActiveProvider())
+                editingProvider = null
+                creatingProvider = false
+            },
+            onDismissRequest = {
+                editingProvider = null
+                creatingProvider = false
+            },
+        )
+    }
+
+    providerToDelete?.let { target ->
+        MiuixWindowDialog(
+            title = stringResource(R.string.provider_delete),
+            confirmText = stringResource(R.string.action_delete),
+            onConfirm = {
+                val providers = draft.providers.filterNot { it.id == target.id }
+                onChange(draft.copy(providers = providers).normalizeActiveProvider())
+                providerToDelete = null
+            },
+            dismissText = stringResource(R.string.action_cancel),
+            onDismissRequest = { providerToDelete = null },
+        ) {
+            Text(
+                stringResource(R.string.provider_delete_confirm),
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                color = DsTheme.colors.textSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProviderRow(
+    provider: ModelProvider,
+    enabled: Boolean,
+    status: Boolean?,
+    onToggle: (Boolean) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val colors = DsTheme.colors
+    val statusColor = when {
+        !enabled -> colors.textTertiary
+        status == true -> colors.success
+        status == false -> colors.danger
+        else -> colors.textTertiary
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(statusColor),
+        )
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                provider.name,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(
+                    R.string.provider_row_summary,
+                    provider.models.size,
+                    provider.baseUrl,
+                ),
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
+                color = colors.textTertiary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+            Icon(
+                Icons.Outlined.Edit,
+                contentDescription = stringResource(R.string.action_edit),
+                tint = colors.textTertiary,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+            Icon(
+                Icons.Outlined.Delete,
+                contentDescription = stringResource(R.string.action_delete),
+                tint = colors.textTertiary,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Switch(
+            checked = enabled,
+            onCheckedChange = onToggle,
+            modifier = Modifier.padding(end = 4.dp),
+        )
+    }
 }
 
 @Composable
@@ -966,6 +1165,105 @@ private fun PermissionSettingsPage(
                     modifier = Modifier.weight(1f),
                 )
                 Switch(checked = draft.termuxEnabled, onCheckedChange = onTermuxChange)
+            }
+        }
+        SectionLabel(stringResource(R.string.section_subagents))
+        SettingsGroup(padding = 6.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.parallel_subagents),
+                        fontSize = 13.sp,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        stringResource(R.string.parallel_subagents_desc),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = colors.textTertiary,
+                    )
+                }
+                Switch(
+                    checked = draft.parallelSubAgents,
+                    onCheckedChange = { onChange(draft.copy(parallelSubAgents = it)) },
+                )
+            }
+            if (draft.parallelSubAgents) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .height(1.dp)
+                        .background(colors.border),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.parallel_limit),
+                        fontSize = 13.sp,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            onChange(
+                                draft.copy(
+                                    maxParallelSubAgents = (draft.maxParallelSubAgents - 1).coerceAtLeast(1),
+                                ),
+                            )
+                        },
+                        enabled = draft.maxParallelSubAgents > 1,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Remove,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Text(
+                        text = draft.maxParallelSubAgents.toString(),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(34.dp),
+                    )
+                    IconButton(
+                        onClick = {
+                            onChange(
+                                draft.copy(
+                                    maxParallelSubAgents = draft.maxParallelSubAgents + 1,
+                                ),
+                            )
+                        },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Add,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.parallel_limit_hint),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = colors.textTertiary,
+                    modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+                )
             }
         }
         SectionLabel(stringResource(R.string.section_search_extra))

@@ -21,6 +21,12 @@ data class Session(
     val updatedAt: Long,
 )
 
+data class SessionSearchHit(
+    val sessionId: String,
+    val title: String,
+    val snippet: String? = null,
+)
+
 data class StoredMessage(
     val id: String,
     val sessionId: String,
@@ -156,21 +162,56 @@ class SessionStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         Unit
     }
 
-    fun searchSessionIds(query: String): Set<String> = synchronized(lock) {
-        if (query.isBlank()) return emptySet()
-        val ids = LinkedHashSet<String>()
+    fun searchSessions(query: String): List<SessionSearchHit> = synchronized(lock) {
+        if (query.isBlank()) return emptyList()
+        val hits = ArrayList<SessionSearchHit>()
         readableDatabase.rawQuery(
-            "SELECT id FROM sessions WHERE instr(lower(title), lower(?)) > 0 " +
-                "UNION SELECT DISTINCT session_id FROM messages WHERE " +
-                "instr(lower(COALESCE(json_extract(raw, '$.content'), '')), lower(?)) > 0 " +
-                "OR instr(lower(COALESCE(json_extract(raw, '$.reasoning_content'), '')), lower(?)) > 0",
+            "SELECT s.id, s.title, m.raw FROM sessions s " +
+                "LEFT JOIN messages m ON m.id = (" +
+                "SELECT m2.id FROM messages m2 WHERE m2.session_id = s.id AND (" +
+                "instr(lower(COALESCE(json_extract(m2.raw, '\$.content'), '')), lower(?)) > 0 OR " +
+                "instr(lower(COALESCE(json_extract(m2.raw, '\$.reasoning_content'), '')), lower(?)) > 0" +
+                ") ORDER BY m2.seq DESC LIMIT 1) " +
+                "WHERE instr(lower(s.title), lower(?)) > 0 OR m.raw IS NOT NULL " +
+                "ORDER BY s.updated_at DESC",
             arrayOf(query, query, query),
         ).use { cursor ->
             while (cursor.moveToNext()) {
-                ids.add(cursor.getString(0))
+                val raw = if (cursor.isNull(2)) null else cursor.getString(2)
+                hits.add(
+                    SessionSearchHit(
+                        sessionId = cursor.getString(0),
+                        title = cursor.getString(1),
+                        snippet = raw?.let { snippetFromRaw(it, query) },
+                    ),
+                )
             }
         }
-        ids
+        hits
+    }
+
+    private fun snippetFromRaw(raw: String, query: String): String? {
+        val message = runCatching {
+            AgentJson.json.decodeFromString(ChatMessage.serializer(), raw)
+        }.getOrNull() ?: return null
+        val content = message.plainText()
+        val reasoning = message.reasoningContent.orEmpty()
+        val source = when {
+            content.contains(query, ignoreCase = true) -> content
+            reasoning.contains(query, ignoreCase = true) -> reasoning
+            content.isNotBlank() -> content
+            else -> reasoning
+        }
+        if (source.isBlank()) return null
+        val flat = source.replace(Regex("\\s+"), " ").trim()
+        val index = flat.indexOf(query, ignoreCase = true)
+        val start = if (index <= 60) 0 else index - 60
+        val end = if (index < 0) minOf(flat.length, 160)
+        else minOf(flat.length, index + query.length + 100)
+        var snippet = flat.substring(start, end)
+        if (start > 0) snippet = "…$snippet"
+        if (end < flat.length) snippet = "$snippet…"
+        return snippet
     }
 
     fun getSession(id: String): Session? = synchronized(lock) {

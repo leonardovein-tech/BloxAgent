@@ -5,19 +5,23 @@ import com.muzhou.droidagent.data.Session
 import com.muzhou.droidagent.data.isDefaultSessionTitle
 import com.muzhou.droidagent.R
 import com.muzhou.droidagent.ui.chat.ChatUiState
+import com.muzhou.droidagent.ui.components.CircleBackButton
 import com.muzhou.droidagent.ui.components.MiuixDropdownMenu
 import com.muzhou.droidagent.ui.components.MiuixMenuItem
 import com.muzhou.droidagent.ui.components.MiuixMenuPlacement
+import com.muzhou.droidagent.ui.safeBottomPadding
+import com.muzhou.droidagent.ui.safeTopPadding
 import com.muzhou.droidagent.ui.theme.DsTheme
 import com.muzhou.droidagent.ui.workspaceDisplayName
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -63,9 +66,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.PlatformTextStyle
@@ -77,8 +83,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import com.muzhou.droidagent.ui.safeBottomPadding
-import com.muzhou.droidagent.ui.safeTopPadding
+import kotlin.math.roundToInt
 
 private data class WorkspaceGroup(
     val workspace: Workspace,
@@ -88,6 +93,7 @@ private data class WorkspaceGroup(
 @Composable
 fun SessionDrawer(
     state: ChatUiState,
+    panelProgress: () -> Float,
     onClose: () -> Unit,
     onNewSession: () -> Unit,
     onNewSessionInWorkspace: (String) -> Unit,
@@ -95,44 +101,50 @@ fun SessionDrawer(
     onRenameSession: (String, String) -> Unit,
     onDeleteSession: (String) -> Unit,
     onManageWorkspaces: () -> Unit,
-    onSearchQuery: (String) -> Unit,
+    onOpenSearch: () -> Unit,
+    onExitSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleTheme: () -> Unit,
 ) {
     val colors = DsTheme.colors
+    val minWidthPx = with(LocalDensity.current) { 304.dp.roundToPx() }
     var renameTarget by remember { mutableStateOf<Session?>(null) }
     var deleteTarget by remember { mutableStateOf<Session?>(null) }
-    var query by remember { mutableStateOf("") }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
 
     LaunchedEffect(state.workspace?.id) {
         state.workspace?.id?.let { expanded.putIfAbsent(it, true) }
     }
 
-    val groups = remember(state.sessions, state.workspaces, state.workspace?.id, query, state.searchResults) {
-        val visible = state.sessions.filter {
-            query.isBlank() ||
-                it.title.contains(query, ignoreCase = true) ||
-                it.id in state.searchResults
-        }
+    val groups = remember(state.sessions, state.workspaces, state.workspace?.id) {
         state.workspaces
             .sortedWith(
                 compareByDescending<Workspace> { it.id == state.workspace?.id }
                     .thenBy { it.createdAt },
             )
-            .mapNotNull { workspace ->
-                val sessions = visible
-                    .filter { it.workspaceId == workspace.id }
-                    .sortedByDescending { it.updatedAt }
-                if (query.isNotBlank() && sessions.isEmpty()) null
-                else WorkspaceGroup(workspace, sessions)
+            .map { workspace ->
+                WorkspaceGroup(
+                    workspace,
+                    state.sessions
+                        .filter { it.workspaceId == workspace.id }
+                        .sortedByDescending { it.updatedAt },
+                )
             }
     }
 
     ModalDrawerSheet(
         modifier = Modifier
-            .width(304.dp)
-            .fillMaxHeight(),
+            .fillMaxHeight()
+            // 搜索时侧栏宽度 304dp → 全屏；在测量阶段读取进度，避免整页重组。
+            .layout { measurable, constraints ->
+                val progress = panelProgress().coerceIn(0f, 1f)
+                val maxWidth = constraints.maxWidth.coerceAtLeast(minWidthPx)
+                val width = (minWidthPx + (maxWidth - minWidthPx) * progress).roundToInt()
+                val placeable = measurable.measure(
+                    constraints.copy(minWidth = width, maxWidth = width),
+                )
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            },
         drawerContainerColor = colors.sidebar,
         drawerContentColor = colors.textPrimary,
         drawerShape = RoundedCornerShape(0.dp),
@@ -143,12 +155,10 @@ fun SessionDrawer(
                 .safeTopPadding()
                 .safeBottomPadding(),
         ) {
-            SearchField(
-                query = query,
-                onQueryChange = {
-                    query = it
-                    onSearchQuery(it)
-                },
+            SearchBar(
+                progress = panelProgress,
+                onOpenSearch = onOpenSearch,
+                onExitSearch = onExitSearch,
             )
             OutlinedButton(
                 onClick = {
@@ -164,7 +174,7 @@ fun SessionDrawer(
                     containerColor = colors.background,
                     contentColor = colors.textPrimary,
                 ),
-                border = androidx.compose.foundation.BorderStroke(1.dp, colors.borderStrong),
+                border = BorderStroke(1.dp, colors.borderStrong),
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(5.dp))
@@ -182,7 +192,7 @@ fun SessionDrawer(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                contentPadding = PaddingValues(
                     start = 8.dp,
                     end = 8.dp,
                     top = 2.dp,
@@ -193,8 +203,7 @@ fun SessionDrawer(
                 if (groups.isEmpty()) {
                     item("empty") {
                         Text(
-                            text = if (query.isBlank()) stringResource(R.string.drawer_no_sessions)
-                            else stringResource(R.string.drawer_no_match),
+                            text = stringResource(R.string.drawer_no_sessions),
                             fontSize = 11.sp,
                             color = colors.textTertiary,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -348,20 +357,52 @@ private fun WorkspaceSectionHeader(
 }
 
 @Composable
-private fun SearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
+private fun SearchBar(
+    progress: () -> Float,
+    onOpenSearch: () -> Unit,
+    onExitSearch: () -> Unit,
 ) {
     val colors = DsTheme.colors
+    val p = progress().coerceIn(0f, 1f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp)
-            .clip(CircleShape)
-            .background(colors.search)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            modifier = Modifier
+                .width(44.dp * p)
+                .height(40.dp)
+                .clipToBounds(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (p > 0.01f) {
+                CircleBackButton(
+                    onClick = onExitSearch,
+                    modifier = Modifier.graphicsLayer { alpha = p },
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(CircleShape)
+                .background(colors.search)
+                .clickable(onClick = onOpenSearch)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DrawerSearchHint()
+        }
+    }
+}
+
+/** 侧栏搜索框的占位提示。 */
+@Composable
+private fun DrawerSearchHint() {
+    val colors = DsTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             Icons.Outlined.Search,
             contentDescription = null,
@@ -369,38 +410,15 @@ private fun SearchField(
             modifier = Modifier.size(15.dp),
         )
         Spacer(Modifier.width(7.dp))
-        BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            modifier = Modifier.weight(1f),
-            singleLine = true,
-            textStyle = TextStyle(
-                fontSize = 12.5.sp,
-                lineHeight = 13.sp,
-                color = colors.textPrimary,
+        Text(
+            stringResource(R.string.drawer_search_hint),
+            fontSize = 13.sp,
+            lineHeight = 14.sp,
+            color = colors.textTertiary,
+            maxLines = 1,
+            style = TextStyle(
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),
-            cursorBrush = SolidColor(colors.brand),
-            decorationBox = { inner ->
-                Box(
-                    Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (query.isEmpty()) {
-                        Text(
-                            stringResource(R.string.drawer_search_hint),
-                            fontSize = 12.5.sp,
-                            lineHeight = 13.sp,
-                            color = colors.textTertiary,
-                            maxLines = 1,
-                            style = TextStyle(
-                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                            ),
-                        )
-                    }
-                    inner()
-                }
-            },
         )
     }
 }

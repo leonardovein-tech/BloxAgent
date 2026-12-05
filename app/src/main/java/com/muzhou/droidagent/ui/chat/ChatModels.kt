@@ -8,6 +8,7 @@ import com.muzhou.droidagent.agent.tool.ApprovalRequest
 import com.muzhou.droidagent.agent.workspace.Workspace
 import com.muzhou.droidagent.data.AppSettings
 import com.muzhou.droidagent.data.Session
+import com.muzhou.droidagent.data.SessionSearchHit
 
 enum class ToolStatus { WAITING, RUNNING, DONE, ERROR }
 
@@ -54,7 +55,7 @@ sealed interface ChatItem {
 data class ChatUiState(
     val ready: Boolean = false,
     val sessions: List<Session> = emptyList(),
-    val searchResults: Set<String> = emptySet(),
+    val searchHits: List<SessionSearchHit> = emptyList(),
     val session: Session? = null,
     val workspaces: List<Workspace> = emptyList(),
     val workspace: Workspace? = null,

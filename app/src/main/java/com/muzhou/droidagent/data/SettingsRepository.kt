@@ -21,8 +21,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import com.muzhou.droidagent.agent.util.AgentJson
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -32,10 +35,114 @@ import javax.crypto.spec.GCMParameterSpec
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** 一个模型提供商：名称、接口地址、密钥与可用模型列表。 */
+@Serializable
+data class ModelProvider(
+    val id: String,
+    val name: String,
+    val baseUrl: String,
+    val apiKey: String = "",
+    val models: List<String> = emptyList(),
+    val enabled: Boolean = true,
+)
+
+/** 当前生效的提供商：优先已启用且被选中且有模型的，其次第一个有模型的已启用项，最后已启用项。 */
+fun AppSettings.activeProvider(): ModelProvider? {
+    if (providers.isEmpty()) return null
+    val enabled = providers.filter { it.enabled }
+    return enabled.firstOrNull { it.id == activeProviderId && it.models.isNotEmpty() }
+        ?: enabled.firstOrNull { it.models.isNotEmpty() }
+        ?: enabled.firstOrNull { it.id == activeProviderId }
+        ?: enabled.firstOrNull()
+}
+
+/** 当前模型始终属于当前提供商；没有可用模型时返回空字符串。 */
+fun AppSettings.activeModelName(): String {
+    val provider = activeProvider()
+    if (provider == null) {
+        return if (providers.isEmpty()) model else ""
+    }
+    return activeModel.takeIf { it.isNotBlank() && it in provider.models }
+        ?: provider.models.firstOrNull().orEmpty()
+}
+
+fun AppSettings.activeBaseUrl(): String =
+    activeProvider()?.baseUrl?.takeIf { it.isNotBlank() }
+        ?: if (providers.isEmpty()) baseUrl else ""
+
+fun AppSettings.activeApiKey(): String =
+    activeProvider()?.apiKey ?: if (providers.isEmpty()) apiKey else ""
+
+/** 校正当前提供商与模型，保证模型属于提供商，且只指向已启用的提供商。 */
+fun AppSettings.normalizeActiveProvider(): AppSettings {
+    if (providers.isEmpty()) {
+        return if (activeProviderId.isEmpty() && activeModel.isEmpty() && model.isEmpty()) this
+        else copy(activeProviderId = "", activeModel = "", model = "")
+    }
+    val enabled = providers.filter { it.enabled }
+    if (enabled.isEmpty()) {
+        return if (activeProviderId.isEmpty() && activeModel.isEmpty()) this
+        else copy(activeProviderId = "", activeModel = "")
+    }
+    val provider = enabled.firstOrNull { it.id == activeProviderId && it.models.isNotEmpty() }
+        ?: enabled.firstOrNull { it.models.isNotEmpty() }
+        ?: enabled.firstOrNull { it.id == activeProviderId }
+        ?: enabled.first()
+    val model = activeModel.takeIf { it.isNotBlank() && it in provider.models }
+        ?: provider.models.firstOrNull().orEmpty()
+    return if (provider.id == activeProviderId && model == activeModel) this
+    else copy(activeProviderId = provider.id, activeModel = model)
+}
+
+private val providerJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
+
+fun encodeProviders(providers: List<ModelProvider>): String =
+    providerJson.encodeToString(providers)
+
+fun decodeProviders(raw: String): List<ModelProvider> =
+    if (raw.isBlank()) emptyList()
+    else runCatching { providerJson.decodeFromString<List<ModelProvider>>(raw) }.getOrDefault(emptyList())
+
+private fun hostOf(url: String): String? =
+    runCatching { java.net.URI(com.muzhou.droidagent.agent.llm.normalizeBaseUrl(url)).host }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
+
+/** 默认提供商名取域名的核心段，例如 api.deepseek.com -> Deepseek。 */
+private fun providerLabelFromUrl(url: String): String {
+    val host = hostOf(url)?.removePrefix("www.") ?: return "Provider"
+    if (host == "localhost" || host.startsWith("127.") ||
+        host.startsWith("10.") || host.startsWith("192.168.")
+    ) {
+        return "Local"
+    }
+    val parts = host.split('.')
+    val core = (if (parts.size >= 2) parts[parts.size - 2] else host)
+        .removePrefix("api")
+        .ifBlank { host }
+    return core.replaceFirstChar { it.uppercase() }
+}
+
+/** 旧版本按域名生成的默认名称升级为更友好的名称；用户自定义名称保持不变。 */
+private fun upgradeProviderName(provider: ModelProvider): ModelProvider {
+    val host = hostOf(provider.baseUrl)?.removePrefix("www.")
+    return if (host != null && provider.name.equals(host, ignoreCase = true)) {
+        provider.copy(name = providerLabelFromUrl(provider.baseUrl))
+    } else {
+        provider
+    }
+}
+
 data class AppSettings(
     val baseUrl: String = "https://api.deepseek.com/v1",
     val apiKey: String = "",
     val model: String = "deepseek-flash",
+    val providers: List<ModelProvider> = emptyList(),
+    val activeProviderId: String = "",
+    val activeModel: String = "",
     val agentMode: AgentMode = AgentMode.ACTION,
     val reasoningEffort: ReasoningEffort = ReasoningEffort.HIGH,
     val temperature: Double = 0.7,
@@ -46,15 +153,17 @@ data class AppSettings(
     val systemExtra: String = "",
     val tavilyApiKey: String = "",
     val termuxEnabled: Boolean = false,
+    val parallelSubAgents: Boolean = false,
+    val maxParallelSubAgents: Int = 3,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val extraHeaders: Map<String, String> = emptyMap(),
     val disabledTools: Set<String> = emptySet(),
     val toolHintDismissed: Boolean = false,
 ) {
     fun toAgentSettings(context: Context): AgentSettings = AgentSettings(
-        baseUrl = baseUrl,
-        apiKey = apiKey,
-        model = model,
+        baseUrl = activeBaseUrl(),
+        apiKey = activeApiKey(),
+        model = activeModelName(),
         agentMode = agentMode,
         reasoningEffort = reasoningEffort,
         temperature = temperature,
@@ -65,6 +174,8 @@ data class AppSettings(
         systemPromptExtra = systemExtra,
         tavilyApiKey = tavilyApiKey,
         termuxEnabled = termuxEnabled,
+        parallelSubAgents = parallelSubAgents,
+        maxParallelSubAgents = maxParallelSubAgents.coerceAtLeast(1),
         extraHeaders = extraHeaders,
         strings = AndroidAgentStrings(context),
     )
@@ -90,6 +201,12 @@ class SettingsRepository(
         val systemExtra = stringPreferencesKey("system_extra")
         val tavilyKey = stringPreferencesKey("tavily_key")
         val termux = booleanPreferencesKey("termux_enabled")
+        val parallelSubAgents = booleanPreferencesKey("parallel_sub_agents")
+        val maxParallelSubAgents = intPreferencesKey("max_parallel_sub_agents")
+        val providers = stringPreferencesKey("providers")
+        val providersCleared = booleanPreferencesKey("providers_cleared")
+        val activeProviderId = stringPreferencesKey("active_provider_id")
+        val activeModel = stringPreferencesKey("active_model")
         val theme = stringPreferencesKey("theme")
         val extraHeaders = stringPreferencesKey("extra_headers")
         val disabledTools = stringSetPreferencesKey("disabled_tools")
@@ -98,10 +215,55 @@ class SettingsRepository(
     }
 
     val settings: StateFlow<AppSettings> = context.settingsDataStore.data.map { prefs ->
+        val legacyBaseUrl = prefs[Keys.baseUrl] ?: "https://api.deepseek.com/v1"
+        val legacyApiKey = SecretCrypto.decrypt(prefs[Keys.apiKey].orEmpty())
+        val legacyModel = prefs[Keys.model] ?: "deepseek-flash"
+        val stored = run {
+            val used = HashSet<String>()
+            decodeProviders(SecretCrypto.decrypt(prefs[Keys.providers].orEmpty()))
+                .map { upgradeProviderName(it) }
+                .map { provider ->
+                    var candidate = provider.name
+                    var suffix = 2
+                    while (!used.add(candidate.lowercase())) {
+                        candidate = "${provider.name} $suffix"
+                        suffix++
+                    }
+                    if (candidate == provider.name) provider else provider.copy(name = candidate)
+                }
+        }
+        val providers = stored.ifEmpty {
+            if (prefs[Keys.providersCleared] == true || legacyBaseUrl.isBlank()) {
+                emptyList()
+            } else {
+                listOf(
+                    ModelProvider(
+                        id = "default",
+                        name = providerLabelFromUrl(legacyBaseUrl),
+                        baseUrl = legacyBaseUrl,
+                        apiKey = legacyApiKey,
+                        models = listOf(legacyModel).filter { it.isNotBlank() },
+                    ),
+                )
+            }
+        }
+        val provider = providers.firstOrNull {
+            it.id == prefs[Keys.activeProviderId] && it.enabled && it.models.isNotEmpty()
+        }
+            ?: providers.firstOrNull { it.enabled && it.models.isNotEmpty() }
+            ?: providers.firstOrNull { it.id == prefs[Keys.activeProviderId] && it.enabled }
+            ?: providers.firstOrNull { it.enabled }
+        val currentModel = prefs[Keys.activeModel]
+            ?.takeIf { model -> provider?.models?.contains(model) == true }
+            ?: provider?.models?.firstOrNull()
+            ?: if (providers.isEmpty()) legacyModel else ""
         AppSettings(
-            baseUrl = prefs[Keys.baseUrl] ?: "https://api.deepseek.com/v1",
-            apiKey = SecretCrypto.decrypt(prefs[Keys.apiKey].orEmpty()),
-            model = prefs[Keys.model] ?: "deepseek-flash",
+            baseUrl = provider?.baseUrl ?: legacyBaseUrl,
+            apiKey = provider?.apiKey ?: legacyApiKey,
+            model = currentModel,
+            providers = providers,
+            activeProviderId = provider?.id.orEmpty(),
+            activeModel = currentModel,
             agentMode = runCatching {
                 AgentMode.valueOf(prefs[Keys.agentMode] ?: AgentMode.ACTION.name)
             }.getOrDefault(AgentMode.ACTION),
@@ -118,6 +280,8 @@ class SettingsRepository(
             systemExtra = prefs[Keys.systemExtra].orEmpty(),
             tavilyApiKey = SecretCrypto.decrypt(prefs[Keys.tavilyKey].orEmpty()),
             termuxEnabled = prefs[Keys.termux] ?: false,
+            parallelSubAgents = prefs[Keys.parallelSubAgents] ?: false,
+            maxParallelSubAgents = prefs[Keys.maxParallelSubAgents] ?: 3,
             theme = runCatching {
                 ThemeMode.valueOf(prefs[Keys.theme] ?: ThemeMode.SYSTEM.name)
             }.getOrDefault(ThemeMode.SYSTEM),
@@ -128,10 +292,23 @@ class SettingsRepository(
     }.stateIn(scope, SharingStarted.Eagerly, AppSettings())
 
     suspend fun save(settings: AppSettings) {
+        val normalized = settings.normalizeActiveProvider()
+        val provider = normalized.activeProvider()
+        val model = normalized.activeModelName().trim()
+        val hasProviders = normalized.providers.isNotEmpty()
         context.settingsDataStore.edit { prefs ->
-            prefs[Keys.baseUrl] = settings.baseUrl.trim()
-            storeSecret(prefs, Keys.apiKey, settings.apiKey.trim())
-            prefs[Keys.model] = settings.model.trim()
+            // 兼容字段：有提供商时同步当前值；没有提供商时写空，避免下次启动把旧配置重新迁移成提供商。
+            prefs[Keys.baseUrl] = if (hasProviders) {
+                provider?.baseUrl?.takeIf { it.isNotBlank() }.orEmpty()
+            } else {
+                ""
+            }
+            storeSecret(prefs, Keys.apiKey, if (hasProviders) provider?.apiKey.orEmpty() else "")
+            prefs[Keys.model] = if (hasProviders) model else ""
+            storeSecret(prefs, Keys.providers, encodeProviders(normalized.providers))
+            prefs[Keys.providersCleared] = !hasProviders
+            prefs[Keys.activeProviderId] = normalized.activeProviderId
+            prefs[Keys.activeModel] = normalized.activeModel
             prefs[Keys.agentMode] = settings.agentMode.name
             prefs[Keys.reasoningEffort] = settings.reasoningEffort.name
             prefs[Keys.temperature] = settings.temperature
@@ -142,6 +319,8 @@ class SettingsRepository(
             prefs[Keys.systemExtra] = settings.systemExtra
             storeSecret(prefs, Keys.tavilyKey, settings.tavilyApiKey.trim())
             prefs[Keys.termux] = settings.termuxEnabled
+            prefs[Keys.parallelSubAgents] = settings.parallelSubAgents
+            prefs[Keys.maxParallelSubAgents] = settings.maxParallelSubAgents.coerceAtLeast(1)
             prefs[Keys.theme] = settings.theme.name
             storeSecret(prefs, Keys.extraHeaders, encodeHeaders(settings.extraHeaders))
             prefs[Keys.disabledTools] = settings.disabledTools

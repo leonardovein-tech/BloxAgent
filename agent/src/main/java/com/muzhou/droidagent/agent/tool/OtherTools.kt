@@ -8,7 +8,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.util.UUID
 
 class WebSearchTool : AgentTool {
     override val name = "web_search"
@@ -124,11 +123,8 @@ class TaskTool : AgentTool {
         }
         val runner = ctx.subAgentRunner
             ?: return ToolResult("Subagents are not enabled in this environment.", isError = true)
-        val id = "sub_" + UUID.randomUUID().toString().take(8)
-        ctx.events(AgentEvent.SubAgentStarted(id, description))
         return try {
             val result = runner(SubAgentRequest(description, prompt, ctx.session.depth + 1))
-            ctx.events(AgentEvent.SubAgentFinished(id, description, result.take(2000), false))
             ToolResult(
                 content = "Subagent \"$description\" finished:\n\n" + result.take(60_000),
                 summary = "Subagent finished: $description",
@@ -136,7 +132,6 @@ class TaskTool : AgentTool {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
-            ctx.events(AgentEvent.SubAgentFinished(id, description, e.message ?: "failed", true))
             ToolResult("Subagent failed: ${e.message}", isError = true, summary = "Subagent failed")
         }
     }

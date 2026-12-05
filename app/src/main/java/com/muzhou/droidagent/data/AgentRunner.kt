@@ -191,7 +191,7 @@ class AgentRunner(
         var fatal: String? = null
         var lastText = ""
         val prepared = prepare(
-            sessionId = "sub_" + System.currentTimeMillis(),
+            sessionId = "sub_" + java.util.UUID.randomUUID().toString().take(8),
             workspace = workspace,
             settings = settings,
             depth = request.depth,

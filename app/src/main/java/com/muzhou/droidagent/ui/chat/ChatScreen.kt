@@ -4,11 +4,14 @@ import com.muzhou.droidagent.agent.AgentMode
 import com.muzhou.droidagent.agent.ReasoningEffort
 import com.muzhou.droidagent.agent.llm.Usage
 import com.muzhou.droidagent.R
+import com.muzhou.droidagent.data.activeBaseUrl
+import com.muzhou.droidagent.data.activeModelName
 import com.muzhou.droidagent.data.isDefaultSessionTitle
 import com.muzhou.droidagent.ui.components.MiuixDropdownMenu
 import com.muzhou.droidagent.ui.components.MiuixMenuItem
 import com.muzhou.droidagent.ui.components.MiuixMenuPlacement
 import com.muzhou.droidagent.ui.markdown.MarkdownText
+import com.muzhou.droidagent.ui.settings.ModelPickerDialog
 import com.muzhou.droidagent.ui.theme.DsTheme
 import com.muzhou.droidagent.ui.workspaceDisplayName
 import android.net.Uri
@@ -115,12 +118,13 @@ fun ChatScreen(
     onRegenerate: () -> Unit,
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     onAgentModeChange: (AgentMode) -> Unit,
-    onOpenModelSettings: () -> Unit,
+    onModelChange: (providerId: String, model: String) -> Unit,
 ) {
     val colors = DsTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    var showModelPicker by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val clipboard = LocalClipboardManager.current
 
@@ -219,8 +223,10 @@ fun ChatScreen(
             windowTokens = state.settings.contextWindow,
         )
     }
-    val modelLabel = remember(state.settings.baseUrl, state.settings.model) {
-        providerModelLabel(state.settings.baseUrl, state.settings.model)
+    val activeBaseUrl = state.settings.activeBaseUrl()
+    val activeModel = state.settings.activeModelName()
+    val modelLabel = remember(activeBaseUrl, activeModel) {
+        providerModelLabel(activeBaseUrl, activeModel)
     }
     val turnUsage = remember(
         state.session?.id,
@@ -363,7 +369,17 @@ fun ChatScreen(
                                         expandedReasoningKey =
                                             if (expandedReasoningKey == item.key) null else item.key
                                     },
-                                    onRegenerate = onRegenerate,
+                                    onRegenerate = {
+                                        if (state.settings.activeModelName().isBlank()) {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    context.getString(R.string.model_unavailable_hint),
+                                                )
+                                            }
+                                        } else {
+                                            onRegenerate()
+                                        }
+                                    },
                                     onShowUsage = { usage, elapsed ->
                                         roundUsage = RoundUsageData(usage, elapsed, modelLabel)
                                     },
@@ -401,9 +417,15 @@ fun ChatScreen(
                 attachments = attachments,
                 onRemoveAttachment = { index -> attachments = attachments.filterIndexed { i, _ -> i != index } },
                 onPickAttachments = { picker.launch(arrayOf("*/*")) },
-                onOpenModelSettings = onOpenModelSettings,
+                onSelectModel = { showModelPicker = true },
                 onSend = {
-                    if (input.isNotBlank() || attachments.isNotEmpty()) {
+                    if (state.settings.activeModelName().isBlank()) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                context.getString(R.string.model_unavailable_hint),
+                            )
+                        }
+                    } else if (input.isNotBlank() || attachments.isNotEmpty()) {
                         onSend(input, attachments)
                         input = ""
                         attachments = emptyList()
@@ -425,6 +447,16 @@ fun ChatScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 150.dp, start = 16.dp, end = 16.dp),
+        )
+    }
+
+    if (showModelPicker) {
+        ModelPickerDialog(
+            providers = state.settings.providers.filter { it.enabled && it.models.isNotEmpty() },
+            activeProviderId = state.settings.activeProviderId,
+            activeModel = state.settings.activeModelName(),
+            onSelect = { providerId, model -> onModelChange(providerId, model) },
+            onDismissRequest = { showModelPicker = false },
         )
     }
 
@@ -798,26 +830,16 @@ private fun NoteRow(note: ChatItem.Note) {
         ErrorLine(note.text)
         return
     }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.card)
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = note.text,
-                fontSize = 11.5.sp,
-                lineHeight = 17.sp,
-                color = colors.textSecondary,
-                maxLines = 4,
-            )
-        }
-    }
+    Text(
+        text = note.text,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        color = colors.textTertiary,
+        maxLines = 4,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp),
+    )
 }
 
 @Composable
