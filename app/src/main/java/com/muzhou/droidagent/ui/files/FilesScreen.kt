@@ -1,6 +1,7 @@
 package com.muzhou.droidagent.ui.files
 
 import com.muzhou.droidagent.agent.workspace.FsEntry
+import com.muzhou.droidagent.agent.workspace.VfsException
 import com.muzhou.droidagent.agent.workspace.Workspace
 import com.muzhou.droidagent.agent.workspace.WorkspaceFactory
 import com.muzhou.droidagent.agent.util.formatBytes
@@ -84,6 +85,7 @@ fun FilesScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var deleteTarget by remember { mutableStateOf<FsEntry?>(null) }
+    var unsupportedFile by remember { mutableStateOf<FsEntry?>(null) }
     var newFileName by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(vfs, path, refresh) {
@@ -185,7 +187,11 @@ fun FilesScreen(
                             .clip(RoundedCornerShape(9.dp))
                             .background(colors.layer)
                             .clickable {
-                                if (entry.isDirectory) path = entry.relPath else onOpenFile(entry.relPath)
+                                when {
+                                    entry.isDirectory -> path = entry.relPath
+                                    isEditableTextFile(entry.name, entry.size) -> onOpenFile(entry.relPath)
+                                    else -> unsupportedFile = entry
+                                }
                             }
                             .padding(start = 10.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -287,6 +293,19 @@ fun FilesScreen(
             },
         )
     }
+
+    unsupportedFile?.let { file ->
+        AlertDialog(
+            onDismissRequest = { unsupportedFile = null },
+            title = { Text(stringResource(R.string.files_unsupported_title)) },
+            text = { Text(stringResource(R.string.files_unsupported_message, file.name)) },
+            confirmButton = {
+                TextButton(onClick = { unsupportedFile = null }) {
+                    Text(stringResource(R.string.action_done))
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -311,10 +330,21 @@ fun FileEditorScreen(
 
     LaunchedEffect(vfs, path) {
         loading = true
+        val fileName = path.substringAfterLast('/')
         try {
-            val text = vfs?.readText(path) ?: ""
-            content = text
-            original = text
+            if (!isEditableTextName(fileName)) {
+                error = context.getString(R.string.files_unsupported_message, fileName)
+            } else {
+                val text = vfs?.readText(path, MAX_EDITABLE_FILE_BYTES.toInt()) ?: ""
+                content = text
+                original = text
+            }
+        } catch (e: VfsException) {
+            error = if (e.message?.contains("too large", ignoreCase = true) == true) {
+                context.getString(R.string.files_unsupported_message, fileName)
+            } else {
+                e.message
+            }
         } catch (e: Exception) {
             error = e.message
         } finally {

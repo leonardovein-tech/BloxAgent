@@ -22,7 +22,7 @@ DroidAgent 只做一件事：把 AI Agent 以原生 Android 应用的方式做�
 
 - **形态**：原生 Android 应用，Kotlin + Jetpack Compose，不使用 Node、WebView、React Native。
 - **包名**：`com.muzhou.droidagent`；Debug 变体为 `com.muzhou.droidagent.debug`。
-- **版本**：`1.3.0`（versionCode 5）。
+- **版本**：`1.3.1`（versionCode 6）。
 - **SDK**：`minSdk 26`、`targetSdk 35`、`compileSdk 35`。
 - **工具链**：JDK 17、Gradle 8.9、AGP 8.7.3、Kotlin 2.0.21。
 - **模块**：
@@ -40,7 +40,7 @@ DroidAgent 只做一件事：把 AI Agent 以原生 Android 应用的方式做�
 2. 冷启动进入新对话页，并沿用**上次退出前的工作区**；工作区失效时回退 `default`。
 3. 输入区保持附件、思考强度切换与“模型与 API”快捷入口。
 4. 模型/网络错误以 `note_error` 消息**持久化到会话**，红色左对齐显示，且**不进入模型上下文**。
-5. 思考过程自动折叠：仅当前推理展开，进入下一轮或结束后收起。
+5. 思考过程默认折叠：当前推理自动展开；用户可同时展开多个，手动展开的块在下一轮或结束后保持。
 6. 设置项**实时保存**，没有“保存”按钮；设置子页保留左右滑动过渡。
 7. 审批语义保持现状：
    - 三种模式：`ASK` / `AUTO` / `READ_ONLY`。
@@ -72,6 +72,7 @@ app/src/main/java/com/muzhou/droidagent/
   ui/settings/          设置主页与子页
   ui/drawer/            侧栏会话树
   ui/files|terminal|workspace
+  provider/             WorkspaceDocumentsProvider：默认工作区注册到系统文件应用
 ```
 
 ### 关键数据
@@ -156,7 +157,7 @@ app/src/main/java/com/muzhou/droidagent/
 ### UI 约定
 - 中文文案，表达简洁，避免空泛描述。
 - 错误统一使用会话内红色消息。
-- 思考内容默认折叠。
+- 思考内容默认折叠；当前推理自动展开，允许同时展开多个。
 - 新弹出菜单使用自定义锚点定位（4–6dp）。
 - 保持深/浅色主题颜色来自 `DsTheme.colors`，不要硬编码颜色。
 - 修改界面后同步 `docs/screenshots/`。
@@ -209,7 +210,7 @@ keyPassword=******
 ### 发布检查
 1. 更新 `README.md`（英文主文档）与 `README_zh.md`（中文）的功能、限制与测试覆盖。
 2. 更新 `SECURITY.md`（安全相关改动）。
-3. 更新 `docs/RELEASE_NOTES_v1.3.0.md`（用户可见改动、产物、签名指纹）。
+3. 更新 `docs/RELEASE_NOTES_v1.3.1.md`（用户可见改动、产物、签名指纹）。
 4. 更新 `THIRD_PARTY_NOTICES.md`（新增依赖/参考项目）。
 5. 更新截图（UI 改动）。
 6. 确认 `git status` 不包含密钥、APK、日志、数据库。
@@ -234,7 +235,7 @@ keyPassword=******
 - `README.md`：英文主文档（功能、构建、测试、限制、用法）
 - `README_zh.md`：中文版 README，与英文版保持同步
 - `SECURITY.md`：安全设计、已知风险、报告渠道
-- `docs/RELEASE_NOTES_v1.3.0.md`：版本说明与产物
+- `docs/RELEASE_NOTES_v1.3.1.md`：版本说明与产物
 - `THIRD_PARTY_NOTICES.md`：依赖与参考项目
 - `AGENTS.md`：开发流程、约束、命令
 - `docs/screenshots/`：UI 变化

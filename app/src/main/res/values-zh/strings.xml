@@ -300,6 +300,9 @@
     <string name="files_new">新建文件</string>
     <string name="files_refresh">刷新</string>
     <string name="files_empty">空目录</string>
+    <string name="files_unsupported_title">无法打开文件</string>
+    <string name="files_unsupported_message">文件页仅支持打开文本/代码文件，且大小不超过 1 MB。\n\n%1$s</string>
+    <string name="documents_root_summary">默认工作区</string>
     <string name="files_delete_title">删除 %1$s？</string>
     <string name="files_delete_dir_msg">目录及其中的所有内容将被递归删除。</string>
     <string name="files_delete_file_msg">该文件将被永久删除。</string>

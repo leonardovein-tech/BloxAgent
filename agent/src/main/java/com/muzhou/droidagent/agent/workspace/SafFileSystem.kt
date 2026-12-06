@@ -49,7 +49,20 @@ class SafFileSystem(
         }
         val input = context.contentResolver.openInputStream(doc.uri)
             ?: throw VfsException("Cannot read file: $rel")
-        input.use { it.readBytes().toString(Charsets.UTF_8) }
+        // 部分 SAF 提供方不返回文件大小（length=0），这里再按字节数硬限制，避免读入超大文件卡死。
+        val buffer = ByteArray(maxBytes + 1)
+        var total = 0
+        input.use { stream ->
+            while (total < buffer.size) {
+                val read = stream.read(buffer, total, buffer.size - total)
+                if (read <= 0) break
+                total += read
+            }
+        }
+        if (total > maxBytes) {
+            throw VfsException("File too large; read it in chunks or use grep: $rel")
+        }
+        String(buffer, 0, total, Charsets.UTF_8)
     }
 
     override suspend fun writeText(rel: String, content: String) = withContext(Dispatchers.IO) {

@@ -80,6 +80,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -131,7 +132,7 @@ fun ChatScreen(
     var input by rememberSaveable(state.session?.id) { mutableStateOf("") }
     var attachments by remember(state.session?.id) { mutableStateOf<List<AttachmentInput>>(emptyList()) }
     var attachmentNotice by remember { mutableStateOf<String?>(null) }
-    var expandedReasoningKey by remember(state.session?.id) { mutableStateOf<String?>(null) }
+    val expandedReasoning = remember(state.session?.id) { mutableStateMapOf<String, Boolean>() }
     var roundUsage by remember { mutableStateOf<RoundUsageData?>(null) }
     var showSessionStats by remember { mutableStateOf(false) }
 
@@ -164,9 +165,6 @@ fun ChatScreen(
     val autoReasoningKey = lastAssistant
         ?.takeIf { it.streaming && it.reasoning.isNotBlank() }
         ?.key
-    LaunchedEffect(state.session?.id, state.isRunning, autoReasoningKey) {
-        expandedReasoningKey = if (state.isRunning) autoReasoningKey else null
-    }
 
     val sessionStats = remember(
         state.session?.id,
@@ -359,39 +357,44 @@ fun ChatScreen(
                         items(state.items, key = { it.key }) { item ->
                             when (item) {
                                 is ChatItem.User -> UserMessage(item)
-                                is ChatItem.Assistant -> AssistantMessage(
-                                    item = item,
-                                    isLast = item.key == lastAssistantKey,
-                                    shownUsage = turnUsage[item.key]?.usage,
-                                    shownElapsedMs = turnUsage[item.key]?.elapsedMs ?: 0L,
-                                    reasoningExpanded = expandedReasoningKey == item.key,
-                                    onToggleReasoning = {
-                                        expandedReasoningKey =
-                                            if (expandedReasoningKey == item.key) null else item.key
-                                    },
-                                    onRegenerate = {
-                                        if (state.settings.activeModelName().isBlank()) {
+                                is ChatItem.Assistant -> {
+                                    val reasoningExpanded = expandedReasoning[item.key]
+                                        ?: (item.key == autoReasoningKey)
+                                    AssistantMessage(
+                                        item = item,
+                                        isLast = item.key == lastAssistantKey,
+                                        shownUsage = turnUsage[item.key]?.usage,
+                                        shownElapsedMs = turnUsage[item.key]?.elapsedMs ?: 0L,
+                                        reasoningExpanded = reasoningExpanded,
+                                        onToggleReasoning = {
+                                            val current = expandedReasoning[item.key]
+                                                ?: (item.key == autoReasoningKey)
+                                            expandedReasoning[item.key] = !current
+                                        },
+                                        onRegenerate = {
+                                            if (state.settings.activeModelName().isBlank()) {
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar(
+                                                        context.getString(R.string.model_unavailable_hint),
+                                                    )
+                                                }
+                                            } else {
+                                                onRegenerate()
+                                            }
+                                        },
+                                        onShowUsage = { usage, elapsed ->
+                                            roundUsage = RoundUsageData(usage, elapsed, modelLabel)
+                                        },
+                                        onCopy = { text ->
+                                            clipboard.setText(AnnotatedString(text))
                                             scope.launch {
                                                 snackbarHostState.showSnackbar(
-                                                    context.getString(R.string.model_unavailable_hint),
+                                                    context.getString(R.string.chat_copied),
                                                 )
                                             }
-                                        } else {
-                                            onRegenerate()
-                                        }
-                                    },
-                                    onShowUsage = { usage, elapsed ->
-                                        roundUsage = RoundUsageData(usage, elapsed, modelLabel)
-                                    },
-                                    onCopy = { text ->
-                                        clipboard.setText(AnnotatedString(text))
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar(
-                                                context.getString(R.string.chat_copied),
-                                            )
-                                        }
-                                    },
-                                )
+                                        },
+                                    )
+                                }
                                 is ChatItem.Note -> NoteRow(item)
                             }
                         }

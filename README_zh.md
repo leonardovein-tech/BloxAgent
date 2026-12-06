@@ -13,7 +13,7 @@ DroidAgent 是一个运行在 Android 上的开源 AI Agent。应用使用 Kotli
 - **作者**：[muzhou07](https://github.com/muzhou07)
 - **仓库**：[muzhou07/DroidAgent](https://github.com/muzhou07/DroidAgent)
 - **包名**：`com.muzhou.droidagent`
-- **版本**：`1.3.0`
+- **版本**：`1.3.1`
 - **系统要求**：Android 8.0（API 26）及以上
 - **许可**：MIT
 
@@ -53,7 +53,7 @@ DroidAgent 是一个运行在 Android 上的开源 AI Agent。应用使用 Kotli
 - 输入区模型切换：从已启用提供商及其模型中选择，点「完成」后生效。
 - 多提供商与多模型：每个提供商保存名称、Base URL、API Key 与任意数量模型；名称必填且唯一（默认按域名生成，如 Deepseek），Base URL 缺少协议时自动补 `https://`，HTTPS 失败自动回退 HTTP。模型列表从 `GET /models` 拉取，可刷新，也可手动添加。多个提供商可同时启用；模型选择弹窗只列出已启用且有模型的提供商，状态点为绿色（连接正常）、红色（连接失败）、灰色（已关闭）。允许关闭最后一个已启用提供商；没有可用模型时明确显示，不再沿用旧模型；旧的单提供商配置会自动迁移。
 - Plan / Action 模式切换：Plan 只进行分析、阅读、搜索与规划，运行期不注册写入与命令工具；Action 执行完整任务。输入区图标位于思考强度左侧，设置 → Agent 设置中也可切换。
-- 思考过程自动折叠，仅展开当前推理。
+- 思考过程默认折叠；当前推理自动展开，支持同时展开多个思考块。
 - 请求失败时在会话内显示红色错误消息，并持久化到历史；错误不会发送给模型。
 - 请求超时与 12 分钟无活动自动停止，避免长任务卡死。
 - 每轮显示 Token 与耗时；输入框下方显示轮数、步数、tok/s、缓存命中与上下文占用。
@@ -99,7 +99,7 @@ DroidAgent 是一个运行在 Android 上的开源 AI Agent。应用使用 Kotli
 - SAF 工作区：通过系统目录选择器授权；文件工具可用，Shell 取决于路径能否映射为本地路径。
 - 会话创建时绑定工作区，之后不可修改。
 - 支持工作区创建、删除与在指定工作区新建会话。
-- 内置文件管理器、文本编辑器与终端。
+- 内置文件管理器、文本编辑器与终端。文件页仅打开文本/代码文件，最大 1 MB；二进制、图片、压缩包、Office/PDF 等不会加载。默认工作区同时注册到系统文件应用侧栏（类似 Termux），可快速访问。
 
 ### Shell 与 Termux
 
@@ -228,6 +228,7 @@ wsl -e bash -lc 'export JAVA_HOME=/path/to/jdk17; \
 - 多模态消息解析
 - 系统提示词与 Token 估算
 - 提供商/模型选择（关闭最后一个、无模型状态、旧模型隔离）
+- 文件页格式与大小限制
 - `web_fetch` 对非 HTTP/HTTPS 协议的拒绝
 
 ## 使用
@@ -275,7 +276,7 @@ wsl -e bash -lc 'export JAVA_HOME=/path/to/jdk17; \
 
 - [AGENTS.md](AGENTS.md)：开发指南、代码结构、约束与发布流程。
 - [SECURITY.md](SECURITY.md)：安全策略、漏洞报告与已知风险。
-- [docs/RELEASE_NOTES_v1.3.0.md](docs/RELEASE_NOTES_v1.3.0.md)：v1.3.0 发布说明。
+- [docs/RELEASE_NOTES_v1.3.1.md](docs/RELEASE_NOTES_v1.3.1.md)：v1.3.1 发布说明。
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：第三方许可。
 
 ## 上游与致谢

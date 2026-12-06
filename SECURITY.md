@@ -6,7 +6,7 @@ DroidAgent 是一个可以读写工作区、执行 Shell 并调用外部 MCP 服
 - 仓库：<https://github.com/muzhou07/DroidAgent>
 
 ## 支持的版本
-仅对最新发布版本提供安全修复，当前为 `v1.3.0`。
+仅对最新发布版本提供安全修复，当前为 `v1.3.1`。
 
 ## 报告漏洞
 优先使用 GitHub 私有漏洞报告：
@@ -26,6 +26,7 @@ DroidAgent 是一个可以读写工作区、执行 Shell 并调用外部 MCP 服
 - `web_fetch` 支持任意 http(s) 地址，包括本机、内网与保留地址。
 - 模型接口支持 HTTP 与 HTTPS；HTTP 不提供传输加密。
 - MCP 请求头与 URL 由用户配置，请只添加可信服务器。
+- 默认工作区通过 `WorkspaceDocumentsProvider` 注册到系统文件应用，受 `android.permission.MANAGE_DOCUMENTS` 签名权限保护，仅暴露 `filesDir/workspaces/default`，不会暴露其他应用数据或工作区。
 
 ## 已知风险
 - 自动执行模式会跳过审批，请仅在沙箱或可恢复的工作区中使用。

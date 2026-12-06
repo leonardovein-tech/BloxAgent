@@ -838,13 +838,15 @@ private fun ModelSettingsPage(
                     onDelete = { providerToDelete = provider },
                 )
             }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                    .height(1.dp)
-                    .background(colors.border),
-            )
+            if (draft.providers.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .height(1.dp)
+                        .background(colors.border),
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

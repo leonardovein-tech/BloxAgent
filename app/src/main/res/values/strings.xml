@@ -301,6 +301,9 @@
     <string name="files_new">New file</string>
     <string name="files_refresh">Refresh</string>
     <string name="files_empty">Empty folder</string>
+    <string name="files_unsupported_title">Cannot open file</string>
+    <string name="files_unsupported_message">The file viewer only opens text/code files up to 1 MB.\n\n%1$s</string>
+    <string name="documents_root_summary">Default workspace</string>
     <string name="files_delete_title">Delete %1$s?</string>
     <string name="files_delete_dir_msg">The folder and all its contents will be deleted recursively.</string>
     <string name="files_delete_file_msg">This file will be deleted permanently.</string>
