@@ -9,7 +9,7 @@ Features
 - Coder: Handles scripting and code-related tasks.
 - Polisher: Helps improve and refine projects.
 - Independent model settings: Each agent can use its own AI model and API configuration.
-- Rustudio MCP: Connects agents to Roblox Studio through Rustudio.
+- Rustudio Android MCP: Connects agents to through Rustudio.
 
 Download
 
@@ -25,7 +25,7 @@ Rustudio MCP
 
 BloxAgent supports Rustudio through Streamable HTTP.
 
-- Rustudio GitHub: https://github.com/rustudio-org/rustudio
+- Rustudio Android GitHub: https://github.com/GoyDevv/Rustudio-Android
 
 To connect:
 
