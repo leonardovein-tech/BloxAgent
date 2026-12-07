@@ -1,7 +1,8 @@
-name: Android CI
+
+name: BloxAgent Android Build
 
 on:
-  workflow_dispatch: 
+  workflow_dispatch:
   push:
     branches: [ main, master ]
   pull_request:
@@ -11,18 +12,41 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Extract modified BloxAgent source
+        run: |
+          mkdir -p /tmp/bloxagent
+          unzip -q BloxAgent-src.zip -d /tmp/bloxagent
+
+          WRAPPER=$(find /tmp/bloxagent -type f -name gradlew -print -quit)
+
+          if [ -z "$WRAPPER" ]; then
+            echo "ERROR: Could not find gradlew inside ZIP"
+            exit 1
+          fi
+
+          SRC_DIR=$(dirname "$WRAPPER")
+
+          rsync -a --delete \
+            --exclude='.git' \
+            --exclude='.github' \
+            "$SRC_DIR/" "$GITHUB_WORKSPACE/"
+
+          test -f app/src/main/java/com/muzhou/droidagent/data/AgentProfiles.kt
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v4
-      - name: Make gradlew executable
-        run: chmod +x ./gradlew
-      - name: Unit tests
-        run: ./gradlew :agent:testDebugUnitTest :app:testDebugUnitTest --stacktrace
-      - name: Assemble debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Build and test
+        run: |
+          chmod +x ./gradlew
+          ./gradlew clean :agent:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug --stacktrace
+
       - uses: actions/upload-artifact@v4
         with:
-          name: droidagent-debug
+          name: BloxAgent-debug-apk
           path: app/build/outputs/apk/debug/*.apk
