@@ -16,7 +16,7 @@ jobs:
       - name: Extract modified BloxAgent source
         run: |
           mkdir -p /tmp/bloxagent
-          unzip -q BloxAgent-src.zip -d /tmp/bloxagent
+          unzip -q BloxAgent.zip -d /tmp/bloxagent
 
           WRAPPER=$(find /tmp/bloxagent -type f -name gradlew -print -quit)
 
